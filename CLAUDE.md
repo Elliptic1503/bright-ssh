@@ -10,7 +10,7 @@ Native SSH manager for Apple silicon Macs. Swift 6, SwiftUI, AppKit where SwiftU
 
 ## Layout
 - `Sources/BrightCore`: all logic, no UI. New logic goes here, with tests.
-- `Sources/BrightSSH`: the app. Terminal panes, tabs and splits are in `Terminal/`.
+- `Sources/BrightSSH`: the app. Terminal panes, tabs and splits are in `Terminal/`, live numbers in `Dashboard/`.
 - `Sources/Askpass`: the helper ssh runs to ask for a password. It decides nothing: `AskpassServer` in the app does.
 - `Tests/IntegrationTests`: uses a throwaway sshd on localhost. In a child between `fork` and `exec`, make only plain system calls: even a `for` loop over an array can crash there.
 
@@ -25,3 +25,5 @@ Native SSH manager for Apple silicon Macs. Swift 6, SwiftUI, AppKit where SwiftU
 - SSH Pilot is a reference for behaviour only. Don't read or copy its source, so the MIT licence stays clean.
 - UK English in the UI and docs. No telemetry.
 - Online checks default to 5 minutes. More often can trigger fail2ban.
+- Anything that logs in without a terminal goes through `ConnectionPool`: one shared connection per server, and one refusal stops it until the user retries.
+- ssh doesn't pass `-o` options such as `BatchMode` on to a jump host's ssh, and then sends it empty passwords. Use `SSHPaths.unattendedArguments`.

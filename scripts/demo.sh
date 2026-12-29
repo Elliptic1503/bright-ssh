@@ -4,7 +4,7 @@
 # An sshd on localhost plays the servers that are online. Press Ctrl-C to stop it.
 # --logins puts throwaway Docker containers behind aurora, lighthouse and staging, so that you can
 # log in: aurora with a key, lighthouse with the password in build/demo/password, and staging only
-# as alice, to see what happens with a wrong username.
+# as alice, to see what happens with a wrong username. lighthouse says it needs a reboot.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 logins=; if [[ "${1:-}" == --logins ]]; then logins=1; shift; fi
@@ -49,6 +49,7 @@ if [[ -n "$logins" ]]; then
     echo "$(docker port "bright-ssh-demo-$1" 22 | sed 's/.*://') $(docker exec "bright-ssh-demo-$1" cat /etc/ssh/ssh_host_ed25519_key.pub | cut -d' ' -f1,2)"
   }
   aurora="$(container aurora debian)"; lighthouse="$(container lighthouse ubuntu)"; staging="$(container staging rocky)"
+  docker exec bright-ssh-demo-lighthouse touch /run/reboot-required
 fi
 
 host() { printf 'Host %s\n  HostName %s\n  Port %s\n  User %s\n\n' "$1" "$2" "$3" "$4"; }

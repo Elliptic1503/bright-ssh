@@ -56,6 +56,7 @@ struct PaneView: View {
     var body: some View {
         VStack(spacing: 0) {
             if !isAlone { header }
+            if let stats = pane.stats { StatsStrip(stats: stats, pane: pane) }
             PaneHost(pane: pane, model: model)
             if pane.askedForClipboard { clipboardQuestion }
             if case .ended(let ending) = pane.phase { EndedBar(pane: pane, ending: ending) }
@@ -232,6 +233,10 @@ struct TabBar: View {
             Group {
                 Button("Split Right", systemImage: "rectangle.split.2x1") { deck.split(.sideBySide) }.help("Split side by side (⌘D)")
                 Button("Split Down", systemImage: "rectangle.split.1x2") { deck.split(.stacked) }.help("Split one above the other (⇧⌘D)")
+                Button("Live Stats", systemImage: deck.pane?.stats == nil ? "gauge.with.dots.needle.bottom.50percent" : "gauge.with.dots.needle.bottom.50percent.badge.minus") {
+                    deck.pane?.toggleStats()
+                }
+                .help("Live numbers above this terminal (⇧⌘B)")
             }
             .labelStyle(.iconOnly).buttonStyle(.borderless).disabled(deck.pane == nil)
         }
@@ -249,14 +254,19 @@ private struct TabItem: View {
     @State private var isHovering = false
 
     var body: some View {
-        let deck = model.deck, panes = deck.panes(of: tab)
-        if let pane = deck.panes[tab.focused] ?? panes.first {
+        let deck = model.deck, panes = deck.panes(of: tab), pane = deck.panes[tab.focused] ?? panes.first
+        if let serverID = tab.serverID ?? pane?.serverID {
             let isSelected = deck.selected == tab.id
             HStack(spacing: 2) {
                 Button { deck.selected = tab.id } label: {
                     HStack(spacing: 6) {
-                        PhaseSymbol(phase: pane.phase)
-                        Text(pane.name).lineLimit(1)
+                        if let dashboard = tab.dashboard {
+                            Image(systemName: "gauge.with.dots.needle.bottom.50percent").accessibilityLabel("Dashboard")
+                            Text(dashboard.name).lineLimit(1)
+                        } else if let pane {
+                            PhaseSymbol(phase: pane.phase)
+                            Text(pane.name).lineLimit(1)
+                        }
                         if panes.count > 1 { Text("\(panes.count)").font(.caption).foregroundStyle(.secondary).accessibilityLabel("\(panes.count) panes") }
                     }
                 }
@@ -271,10 +281,10 @@ private struct TabItem: View {
                 }
             }
             .onHover { isHovering = $0 }
-            .help("\(pane.user)@\(pane.host)\(pane.title.isEmpty ? "" : "\n\(pane.title)")\(number < 10 ? "\n⌘\(number)" : "")")
+            .help((pane.map { "\($0.user)@\($0.host)\($0.title.isEmpty ? "" : "\n\($0.title)")" } ?? "Dashboard") + (number < 10 ? "\n⌘\(number)" : ""))
             .contextMenu {
                 Button("Close Tab") { deck.requestClose(.tab(tab.id)) }
-                Button("Show Server Details") { model.showDetails(ofServer: pane.serverID) }
+                Button("Show Server Details") { model.showDetails(ofServer: serverID) }
             }
         }
     }

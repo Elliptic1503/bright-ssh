@@ -21,6 +21,11 @@ import Testing
         #expect(LoginProblem(errors: "", timedOut: true) == .failed("The server didn't answer in time."))
     }
 
+    @Test func aLostConnectionIsntAFailedLogin() {
+        #expect(LoginProblem.lost.explanation == "The connection was lost." && !LoginProblem.lost.needsUser)
+        #expect(LoginProblem.failed("No route to host").explanation == "Couldn't log in: No route to host")
+    }
+
     @Test func tellsAJumpHostFromTheServerBehindIt() {
         let behind = LoginProblem(errors: "channel 0: open failed: connect failed: No route to host\nstdio forwarding failed\nConnection closed by UNKNOWN port 65535")
         #expect(behind.saysOffline)

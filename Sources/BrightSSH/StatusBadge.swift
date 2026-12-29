@@ -33,13 +33,13 @@ extension ServerState {
 
 extension ServerStatus {
     /// The evidence and when it was gathered. A clock time stays true, unlike "2 minutes ago".
-    var explanation: String {
-        var text = "\(state.title). \(evidence)"
-        if let checkedAt {
-            let isToday = Calendar.current.isDateInToday(checkedAt)
-            text += " Checked \(isToday ? "at" : "on") \(checkedAt.formatted(date: isToday ? .omitted : .abbreviated, time: .standard))."
-        }
-        return text
+    var explanation: String { summary + (also.map { "\n\n\($0.text)" + Self.when($0.date) } ?? "") }
+    var summary: String { "\(state.title). \(evidence)" + Self.when(checkedAt) }
+
+    static func when(_ date: Date?, _ verb: String = "Checked") -> String {
+        guard let date else { return "" }
+        let isToday = Calendar.current.isDateInToday(date)
+        return " \(verb) \(isToday ? "at" : "on") \(date.formatted(date: isToday ? .omitted : .abbreviated, time: .standard))."
     }
 }
 

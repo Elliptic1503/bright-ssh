@@ -8,6 +8,11 @@ final class AppModel {
     private(set) var snapshot = CatalogSnapshot()
     private(set) var hasLoaded = false
     private(set) var reports: [Endpoint: CheckReport] = [:]
+    private(set) var logins: [SSHTarget: LoginReport] = [:]
+    /// One per server, however many dashboards and strips show it.
+    private(set) var liveStats: [SSHTarget: LiveStats] = [:]
+    /// False while nothing of the app can be seen, so that nothing needs to move.
+    private(set) var isVisible = true
     private(set) var state: SavedState
     var selection: Server.ID?
     var search = ""
@@ -42,6 +47,8 @@ final class AppModel {
     let options: LaunchOptions
     @ObservationIgnored private let store: StateStore
     @ObservationIgnored private let monitor: OnlineMonitor
+    @ObservationIgnored private(set) var pool: ConnectionPool!
+    @ObservationIgnored private var loginMonitor: LoginMonitor!
     @ObservationIgnored private var watcher: FileWatcher?
     @ObservationIgnored private var loading: Task<Void, Never>?
     @ObservationIgnored private let pathMonitor = NWPathMonitor()
@@ -75,20 +82,69 @@ final class AppModel {
         } catch {
             errorMessage = "Saved passwords won't be used this time. \(error.localizedDescription)"
         }
+        let stopped = Dictionary(state.loginStops.map { ($0.target, $0.problem) }) { $1 }
+        let savedPasswords: ConnectionPool.Passwords = { [passwords] account in
+            guard passwords.hasPassword(for: account) else { return nil }
+            return { passwords.password(for: account) }
+        }
+        let pool = ConnectionPool(
+            paths: options.paths, stopped: stopped, askpass: askpass, contacts: contacts,
+            environment: { [loginEnvironment] in await loginEnvironment.value },
+            newSocket: { @MainActor [weak self] in self?.newSocketPath() ?? "" }, passwords: savedPasswords)
+        let loginMonitor = LoginMonitor(checker: pool, interval: state.loginInterval, stopped: stopped)
+        self.pool = pool
+        self.loginMonitor = loginMonitor
         Task { [weak self, updates = monitor.updates] in
-            for await reports in updates { self?.reports = reports }
+            for await reports in updates { self?.receive(reports) }
+        }
+        Task { [weak self, updates = loginMonitor.updates] in
+            for await logins in updates { self?.logins = logins }
+        }
+        Task { [weak self, updates = pool.stopUpdates] in
+            for await stops in updates {
+                self?.change { $0.loginStops = stops.map { .init(target: $0, problem: $1) }.sorted { $0.target.display < $1.target.display } }
+            }
         }
         let center = NSWorkspace.shared.notificationCenter
         for (name, asleep) in [(NSWorkspace.willSleepNotification, true), (NSWorkspace.didWakeNotification, false)] {
             observers.append(center.addObserver(forName: name, object: nil, queue: .main) { [monitor] _ in
-                Task { await monitor.setAsleep(asleep) }
+                Task {
+                    await monitor.setAsleep(asleep)
+                    await loginMonitor.setAsleep(asleep)
+                    await pool.closeAll()
+                }
             })
         }
+        observers.append(NotificationCenter.default.addObserver(forName: NSApplication.didChangeOcclusionStateNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.isVisible = NSApp.occlusionState.contains(.visible) }
+        })
         pathMonitor.pathUpdateHandler = { [monitor] path in
             let available = path.status == .satisfied
-            Task { await monitor.setNetworkAvailable(available) }
+            Task {
+                await monitor.setNetworkAvailable(available)
+                await loginMonitor.setNetworkAvailable(available)
+                if !available { await pool.closeAll() }
+            }
         }
         pathMonitor.start(queue: DispatchQueue(label: "network-path"))
+    }
+
+    private func receive(_ new: [Endpoint: CheckReport]) {
+        let old = reports
+        reports = new
+        // A server that has just come back may have rebooted, so what the last login check said is out of date.
+        let back = new.filter { $0.value.outcome?.saysOnline == true && old[$0.key]?.outcome?.saysOffline == true }.keys
+        if !back.isEmpty {
+            let targets = Set(checkedByLogin.filter { $0.resolved.map { back.contains($0.endpoint) } ?? false }.map(\.target))
+            Task { [loginMonitor] in await loginMonitor?.checkSoon(targets) }
+        }
+    }
+
+    /// Called when the app quits. ssh would close the connections by itself, but only after a minute.
+    func closeBackgroundConnections() {
+        let done = DispatchSemaphore(value: 0)
+        Task.detached { [pool] in await pool?.closeAll(); done.signal() }
+        _ = done.wait(timeout: .now() + 1.5)
     }
 
     // MARK: Server list
@@ -156,13 +212,21 @@ final class AppModel {
 
     func status(of server: Server) -> ServerStatus {
         if state.hidden.contains(server.id) { return ServerStatus(state: .unknown, evidence: "Hidden servers aren't checked.") }
-        if state.checkInterval == 0, server.resolved?.indirectRoute == nil, server.problem == nil {
+        let login = login(of: server), isIndirect = server.resolved?.indirectRoute != nil
+        if state.checkInterval == 0, !isIndirect, server.problem == nil, login?.loggedInAt == nil {
             return ServerStatus(state: .unknown, evidence: "Online checks are turned off in Settings.")
         }
-        if server.resolved?.indirectRoute != nil, deck.panes.values.contains(where: { $0.serverID == server.id && $0.isConnected }) {
-            return ServerStatus(state: .online, evidence: "A terminal here is connected to it.")
+        var status = ServerStatus(server: server, report: server.resolved.flatMap { reports[$0.endpoint] }, login: login)
+        if isIndirect, status.state != .online, status.state != .rebootNeeded,
+           deck.panes.values.contains(where: { $0.serverID == server.id && $0.isConnected }) {
+            status = ServerStatus(state: .online, evidence: "A terminal here is connected to it.")
         }
-        return ServerStatus(server: server, report: server.resolved.flatMap { reports[$0.endpoint] })
+        return status
+    }
+
+    /// What login checks know, if they're on or a dashboard has just logged in.
+    func login(of server: Server) -> LoginReport? {
+        state.loginChecks.contains(server.id) || liveStats[server.target] != nil ? logins[server.target] : nil
     }
 
     func isChecking(_ server: Server) -> Bool { server.resolved.flatMap { reports[$0.endpoint] }?.isChecking ?? false }
@@ -173,13 +237,80 @@ final class AppModel {
 
     private func updateMonitoredEndpoints() {
         let endpoints = Set(snapshot.servers.filter(canCheck).compactMap { $0.resolved?.endpoint })
-        Task { await monitor.setEndpoints(endpoints) }
+        let targets = Set(checkedByLogin.map(\.target))
+        Task { [loginMonitor] in
+            await monitor.setEndpoints(endpoints)
+            await loginMonitor?.setTargets(targets)
+        }
     }
 
     func checkNow(_ servers: [Server]) {
         let endpoints = Set(servers.filter(canCheck).compactMap { $0.resolved?.endpoint })
-        Task { await monitor.checkNow(endpoints) }
+        let targets = Set(servers.map(\.target)).intersection(checkedByLogin.map(\.target))
+        Task { [loginMonitor] in
+            await monitor.checkNow(endpoints)
+            await loginMonitor?.checkSoon(targets)
+        }
     }
+
+    // MARK: Login checks
+
+    private var checkedByLogin: [Server] {
+        snapshot.servers.filter { state.loginChecks.contains($0.id) && !state.hidden.contains($0.id) && $0.resolved != nil }
+    }
+
+    func setLoginChecks(_ enabled: Bool, for server: Server) {
+        change { if enabled { $0.loginChecks.insert(server.id) } else { $0.loginChecks.remove(server.id) } }
+        updateMonitoredEndpoints()
+        // Turning them on is asking for a try, even if an earlier one was refused.
+        if enabled { retryLogin(server.target) } else { forgetLogin(server.target) }
+    }
+
+    func setLoginInterval(_ interval: TimeInterval) {
+        change { $0.loginInterval = interval }
+        Task { [loginMonitor] in await loginMonitor?.setInterval(interval) }
+    }
+
+    func retryLogin(_ target: SSHTarget) {
+        Task { [pool, loginMonitor] in
+            await pool?.allow(target)
+            await loginMonitor?.checkNow(target)
+        }
+    }
+
+    /// Whoever changes how to log in wants to know if it works now, so a refused login gets one new try.
+    private func loginChanged(for target: SSHTarget) {
+        if checkedByLogin.contains(where: { $0.target == target }) { retryLogin(target) } else { Task { [pool] in await pool?.allow(target) } }
+        liveStats[target]?.retry()
+    }
+
+    func checkLogin(_ target: SSHTarget) { Task { [loginMonitor] in await loginMonitor?.checkNow(target) } }
+
+    private func forgetLogin(_ target: SSHTarget) {
+        guard !checkedByLogin.contains(where: { $0.target == target }) else { return }
+        Task { [loginMonitor] in await loginMonitor?.forget(target) }
+    }
+
+    // MARK: Live stats
+
+    /// Every caller has to give it back with `release`.
+    func retainStats(for target: SSHTarget, name: String) -> LiveStats {
+        let stats = liveStats[target] ?? LiveStats(target: target, name: name, model: self)
+        liveStats[target] = stats
+        stats.users += 1
+        return stats
+    }
+
+    func release(_ stats: LiveStats) {
+        stats.users -= 1
+        guard stats.users <= 0, liveStats[stats.target] === stats else { return }
+        stats.stop()
+        liveStats[stats.target] = nil
+        forgetLogin(stats.target)
+    }
+
+    /// With the window closed nobody can see a dashboard, so its loop on the server has to stop as well.
+    func setWindowOpen(_ isOpen: Bool) { liveStats.values.forEach { isOpen ? $0.start() : $0.stop() } }
 
     func checkAll() { checkNow(snapshot.servers) }
 
@@ -310,6 +441,9 @@ final class AppModel {
         }
         await reloadNow()
         if let ownName { selection = ownName }
+        // The shared connection may still use the old settings.
+        await pool.close(server.target)
+        loginChanged(for: server.target)
     }
 
     /// Called after a login with another username has worked.
@@ -357,6 +491,7 @@ final class AppModel {
     func savePassword(_ password: String, for account: PasswordAccount) throws {
         try passwords.save(password, for: account)
         passwordChanges += 1
+        for server in snapshot.servers where server.resolved.map({ PasswordAccount($0) }) == account { loginChanged(for: server.target) }
     }
 
     func removePassword(for account: PasswordAccount) {

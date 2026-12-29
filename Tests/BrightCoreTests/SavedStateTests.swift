@@ -24,6 +24,28 @@ import Testing
         #expect(state.added.map(\.host) == ["ok"] && state.hidden == ["a"] && state.checkInterval == 300)
     }
 
+    @Test func remembersLoginChecksAndRefusals() throws {
+        let folder = try TemporaryFolder(), store = StateStore(folder: folder.path)
+        #expect(SavedState().loginChecks.isEmpty && SavedState().loginInterval == 900)
+        var state = SavedState()
+        state.loginChecks = ["web", "db"]
+        state.loginInterval = 1800
+        let target = try SSHTarget(host: "web")
+        state.loginStops = [.init(target: target, problem: .refused(login: "alice@web")), .init(target: target, problem: .hostKeyChanged)]
+        try store.save(state)
+        #expect(store.load() == state)
+        state.rename("web", to: "www")
+        #expect(state.loginChecks == ["www", "db"])
+    }
+
+    /// Logging in too often can get this Mac banned, whatever the file says.
+    @Test func neverLogsInMoreOftenThanEveryFiveMinutes() throws {
+        let folder = try TemporaryFolder()
+        try folder.write("state.json", #"{"loginInterval":1,"loginStops":[{"target":{"host":"-bad"},"problem":{"tooManyKeys":{}}},{"target":{"host":"ok"},"problem":{"tooManyKeys":{}}}]}"#)
+        let state = StateStore(folder: folder.path).load()
+        #expect(state.loginInterval == 300 && state.loginStops.map(\.target.host) == ["ok"] && state.loginStops.first?.problem == .tooManyKeys)
+    }
+
     @Test func keepsAnUnreadableFile() throws {
         let folder = try TemporaryFolder()
         try folder.write("state.json", "{ broken")

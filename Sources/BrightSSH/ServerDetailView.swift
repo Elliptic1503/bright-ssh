@@ -12,6 +12,7 @@ struct ServerDetailView: View {
                 header(status)
                 Card("Connection", symbol: "point.3.connected.trianglepath.dotted") { connection }
                 if let resolved = server.resolved { passwordCard(PasswordAccount(resolved)) }
+                LoginCheckCard(server: server)
                 HostKeysCard(server: server)
             }
             .padding(24)
@@ -30,11 +31,12 @@ struct ServerDetailView: View {
             StatusBadge(status: status, size: 40)
             VStack(alignment: .leading, spacing: 4) {
                 Text(server.displayName).font(.largeTitle.bold()).textSelection(.enabled)
-                Text(status.explanation).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Text(status.summary).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 if model.isChecking(server) { Text("Checking now…").font(.caption).foregroundStyle(.secondary) }
             }
             Spacer()
             Button("Settings…", systemImage: "slider.horizontal.3") { model.settingsRequest = server }.controlSize(.large)
+            Button("Dashboard", systemImage: "gauge.with.dots.needle.bottom.50percent") { model.deck.openDashboard(server) }.controlSize(.large)
             Button("Connect", systemImage: "terminal") { model.connect(to: server) }
                 .buttonStyle(.glassProminent)
                 .controlSize(.large)

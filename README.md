@@ -2,7 +2,7 @@
 
 A small native SSH manager for Apple silicon Macs. It lists the servers you already have in `~/.ssh`, shows which are online, opens them in tabs and splits, and leaves every connection to macOS's own `/usr/bin/ssh`, so your keys, agent, jump hosts and `Match` rules work as they do in Terminal.
 
-**Status: early development.** Milestone 2 of 6 is done. There's no release yet.
+**Status: early development.** Milestone 3 of 6 is done. There's no release yet.
 
 ## What works now
 
@@ -11,10 +11,12 @@ A small native SSH manager for Apple silicon Macs. It lists the servers you alre
 - A built-in terminal with tabs and nested splits. If a login is refused, you can connect as someone else and keep that username if it works.
 - Settings per server: username, port, key, jump host, agent forwarding, compression and keep-alive. Plain `ssh` in Terminal follows them too, and one button undoes all of it.
 - Optional saved passwords, kept in your login keychain. Your keys are always tried first.
-- Online, offline or unknown for each server, with the evidence in a tooltip.
+- Online, offline, reboot needed or unknown for each server, with the evidence in a tooltip.
+- Login checks, off until you turn them on for a server, find out whether it's waiting for a reboot. No sudo needed.
+- A live dashboard for Linux servers: CPU, memory, load, network, disks, uptime and pending reboot. There's also a one-line version for above a terminal.
 - A host key viewer that shows fingerprints, compares them with the server, and warns if a key has changed.
 
-Next come reboot detection, a live dashboard, broadcast and a file browser.
+Next come broadcast, snippets and session restore, then key setup and a file browser.
 
 ## Good to know
 
@@ -24,7 +26,10 @@ Next come reboot detection, a live dashboard, broadcast and a file browser.
 - **Saved passwords** are sent only when ssh asks for that exact username and host, and once per connection. Jump hosts never get them. macOS may ask you to allow Keychain access again after you update or rebuild the app.
 - **Servers can't read your clipboard.** Letting them copy to it, as tmux and vim do, is off until you allow it in Settings.
 - **Online checks** open a connection to the ssh port every 5 minutes and close it without logging in. fail2ban's `ddos` and `aggressive` modes count these, so checking more often can get your Mac banned.
-- **Servers behind a jump host** show as unknown, because a direct check would prove nothing.
+- **Login checks** log in every 15 minutes with your keys, or a saved password. If a server refuses, the app stops trying it, even after a restart, until you press Try Again or change its username, key or password. They never accept a new or changed host key.
+- **Reboot needed** comes from `/run/reboot-required`, from `needs-restarting` on the Red Hat family, or from comparing the running kernel with the newest one installed. If none of these can tell, as in a container, the app says so instead of guessing.
+- **The dashboard** installs nothing. A small `sh` loop reads `/proc` and `df` over one ssh connection, and ends when you close the dashboard or the connection drops.
+- **Servers behind a jump host** show as unknown unless login checks are on, because a direct check would prove nothing.
 - **Local network:** macOS asks for permission the first time. Without it, servers on your LAN show as unknown.
 - **No telemetry.** The app contacts your servers and nothing else.
 

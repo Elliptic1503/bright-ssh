@@ -10,6 +10,9 @@ public enum LoginProblem: Error, Hashable, Codable, Sendable {
     /// Anything that may be better next time, such as a server that's switched off.
     case failed(String)
 
+    /// Both happen after a login that worked.
+    static let lost = LoginProblem.failed("The connection was lost."), silent = LoginProblem.failed("The server stopped answering.")
+
     /// Trying again without a person would only repeat the failure, and get this Mac banned.
     public var needsUser: Bool { if case .failed = self { false } else { true } }
 
@@ -25,7 +28,7 @@ public enum LoginProblem: Error, Hashable, Codable, Sendable {
         case .tooManyKeys: "The server hung up because ssh offered too many keys. Choose one key for it in its settings, then try again."
         case .hostKeyChanged: "The server's key has changed or was revoked, so ssh refused to connect."
         case .hostKeyUnknown: "This Mac doesn't know the server's key yet. Connect in a terminal once, check the key, then try again."
-        case .failed(let message): "Couldn't log in: \(message)"
+        case .failed(let message): self == .lost || self == .silent ? message : "Couldn't log in: \(message)"
         }
     }
 

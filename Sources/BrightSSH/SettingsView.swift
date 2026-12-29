@@ -21,6 +21,14 @@ struct SettingsView: View {
                 """)
                 .foregroundStyle(.secondary)
             }
+            Section {
+                Picker("Check for reboots by logging in", selection: Binding(get: { model.state.loginInterval }, set: { model.setLoginInterval($0) })) {
+                    ForEach([5, 15, 30, 60], id: \.self) { Text($0 == 60 ? "Every hour" : "Every \($0) minutes").tag(TimeInterval($0 * 60)) }
+                }
+            } footer: {
+                Text("Only for servers where you've turned on login checks. If one refuses the login, Bright SSH stops trying it until you say so.")
+                    .foregroundStyle(.secondary)
+            }
             Section("Terminal") {
                 Stepper("Text size: \(Int(model.state.fontSize))", value: Binding(get: { model.state.fontSize }, set: { model.setFontSize($0) }), in: 8...40)
                 Toggle("Ask before closing a connected terminal", isOn: Binding(get: { model.state.confirmsClosing }, set: { model.setConfirmsClosing($0) }))

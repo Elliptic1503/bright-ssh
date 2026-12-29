@@ -12,13 +12,17 @@ struct MainView: View {
         } detail: {
             VStack(spacing: 0) {
                 if !model.deck.tabs.isEmpty { TabBar() }
-                if let tab = model.deck.tab {
+                if let tab = model.deck.tab, let dashboard = tab.dashboard {
+                    DashboardView(stats: dashboard, serverID: tab.serverID).id(tab.id).navigationTitle(dashboard.name)
+                } else if let tab = model.deck.tab {
                     TerminalArea(tab: tab).id(tab.id).navigationTitle(model.deck.pane?.name ?? "Bright SSH")
                 } else {
                     details
                 }
             }
         }
+        .onAppear { model.setWindowOpen(true) }
+        .onDisappear { model.setWindowOpen(false) }
         .onChange(of: model.selection) { if model.selection != nil { model.deck.selected = nil } }
         .sheet(item: $model.settingsRequest) { ServerSettingsSheet(server: $0) }
         .sheet(item: $model.connectAsRequest) { ConnectAsSheet(server: $0) }

@@ -18,6 +18,16 @@ public struct SavedState: Codable, Equatable, Sendable {
     /// Whether programs on servers may put text on the clipboard. They can never read it.
     public var allowsClipboard = false
     public var confirmsClosing = true
+    /// Servers the app may log in to by itself.
+    public var loginChecks: Set<Server.ID> = []
+    public var loginInterval: TimeInterval = 900
+    /// Logins that were refused. Remembered, so that starting the app again isn't another try.
+    public var loginStops: [LoginStop] = []
+
+    public struct LoginStop: Codable, Equatable, Sendable {
+        public var target: SSHTarget, problem: LoginProblem
+        public init(target: SSHTarget, problem: LoginProblem) { self.target = target; self.problem = problem }
+    }
 
     public init() {}
 
@@ -29,6 +39,9 @@ public struct SavedState: Codable, Equatable, Sendable {
         fontSize = min(40, max(8, try values.decodeIfPresent(Double.self, forKey: .fontSize) ?? 13))
         allowsClipboard = try values.decodeIfPresent(Bool.self, forKey: .allowsClipboard) ?? false
         confirmsClosing = try values.decodeIfPresent(Bool.self, forKey: .confirmsClosing) ?? true
+        loginChecks = try values.decodeIfPresent(Set<Server.ID>.self, forKey: .loginChecks) ?? []
+        loginInterval = max(300, try values.decodeIfPresent(TimeInterval.self, forKey: .loginInterval) ?? 900)
+        loginStops = (try values.decodeIfPresent([Lenient<LoginStop>].self, forKey: .loginStops) ?? []).compactMap(\.value)
         // Drop only the bad targets if the file was edited by hand.
         added = (try values.decodeIfPresent([Lenient<SSHTarget>].self, forKey: .added) ?? []).compactMap(\.value)
     }
@@ -47,6 +60,7 @@ public struct SavedState: Codable, Equatable, Sendable {
     public mutating func rename(_ old: Server.ID, to new: Server.ID) {
         for index in groups.indices { groups[index].servers = groups[index].servers.map { $0 == old ? new : $0 } }
         if hidden.remove(old) != nil { hidden.insert(new) }
+        if loginChecks.remove(old) != nil { loginChecks.insert(new) }
     }
 
     public func group(of server: Server.ID) -> Group? { groups.first { $0.servers.contains(server) } }

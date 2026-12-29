@@ -19,6 +19,8 @@ final class TerminalPane: Identifiable {
     private(set) var host: String
     /// Set when the server tried to use the clipboard and hasn't been allowed to.
     var askedForClipboard = false
+    /// Set while the strip with live numbers is shown above the terminal. It has a connection of its own.
+    private(set) var stats: LiveStats?
 
     @ObservationIgnored let view = PaneTerminalView()
     @ObservationIgnored private unowned let model: AppModel
@@ -46,10 +48,15 @@ final class TerminalPane: Identifiable {
     var isConnected: Bool { phase == .connected }
     var hasEnded: Bool { if case .ended = phase { true } else { false } }
 
+    func toggleStats() {
+        if let stats { model.release(stats); self.stats = nil } else { stats = model.retainStats(for: target, name: name) }
+    }
+
     // MARK: Starting and stopping
 
     func reconnect(as newUser: String? = nil, keepUsername: Bool = false) {
         guard hasEnded else { return }
+        if newUser != nil, stats != nil { toggleStats() }
         if let newUser { target = (try? SSHTarget(host: target.host, user: newUser, port: target.port)) ?? target }
         usernameToKeep = keepUsername ? newUser : nil
         view.prepareForReconnect()
@@ -115,6 +122,7 @@ final class TerminalPane: Identifiable {
 
     /// Ends ssh. Only this pane is affected.
     func close() {
+        if stats != nil { toggleStats() }
         starting?.cancel()
         loginWatch?.cancel()
         view.processDelegate = nil

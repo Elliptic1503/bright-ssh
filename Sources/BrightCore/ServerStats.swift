@@ -252,7 +252,7 @@ extension ConnectionPool {
         try Task.checkCancellation()
         // Others may still be using the connection, so it's only closed if it seems dead.
         if gaveUp.value || !isReady { await close(target) }
-        throw gaveUp.value ? LoginProblem.failed("The server stopped answering.") : isReady ? .failed("The connection was lost.") : shell.problem
+        throw gaveUp.value ? LoginProblem.silent : isReady ? .lost : shell.problem
     }
 
     /// Ends a shell that has stopped answering.

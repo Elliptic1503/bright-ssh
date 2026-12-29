@@ -13,14 +13,14 @@ public enum ProbeOutcome: Hashable, Sendable {
     case localNetworkBlocked
     case macOffline
 
-    var saysOffline: Bool {
+    public var saysOffline: Bool {
         switch self {
         case .refused, .timedOut, .unreachable: true
         case .connected, .inUse, .nameNotFound, .localNetworkBlocked, .macOffline: false
         }
     }
 
-    var saysOnline: Bool {
+    public var saysOnline: Bool {
         switch self {
         case .connected, .inUse: true
         default: false

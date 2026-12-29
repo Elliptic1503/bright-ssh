@@ -9,6 +9,9 @@ final class TerminalDeck {
         let id = UUID()
         var tree: PaneTree
         var focused: UUID
+        /// Set for a tab that shows a dashboard instead of terminals.
+        var dashboard: LiveStats?
+        var serverID: Server.ID?
     }
 
     enum CloseRequest { case pane(UUID), tab(Tab.ID) }
@@ -39,7 +42,18 @@ final class TerminalDeck {
 
     func open(_ server: Server) {
         let pane = add(server)
-        let tab = Tab(tree: .pane(pane.id), focused: pane.id)
+        insert(Tab(tree: .pane(pane.id), focused: pane.id))
+    }
+
+    /// Logs in to the server in the background, or shows the dashboard that's already open.
+    func openDashboard(_ server: Server) {
+        if let tab = tabs.first(where: { $0.dashboard?.target == server.target }) { selected = tab.id; return }
+        let place = UUID()
+        let tab = Tab(tree: .pane(place), focused: place, dashboard: model.retainStats(for: server.target, name: server.displayName), serverID: server.id)
+        insert(tab)
+    }
+
+    private func insert(_ tab: Tab) {
         // Next to the current tab, as in Safari.
         let index = tabs.firstIndex { $0.id == selected }.map { $0 + 1 } ?? tabs.count
         tabs.insert(tab, at: index)
@@ -89,6 +103,7 @@ final class TerminalDeck {
             if tab.focused == id { tabs[index].focused = next ?? tree.panes[0] }
         } else {
             tabs.remove(at: index)
+            if let dashboard = tab.dashboard { model.release(dashboard) }
             if selected == tab.id { selected = tabs.isEmpty ? nil : tabs[min(index, tabs.count - 1)].id }
         }
         focusTerminal()
@@ -135,5 +150,8 @@ final class TerminalDeck {
     func setFontSize(_ size: Double) { panes.values.forEach { $0.view.font = PaneTerminalView.font(size: size) } }
 
     /// Servers can get a new id when they're given a name of their own.
-    func renameServer(_ old: Server.ID, to new: Server.ID) { for pane in panes.values where pane.serverID == old { pane.serverID = new } }
+    func renameServer(_ old: Server.ID, to new: Server.ID) {
+        for pane in panes.values where pane.serverID == old { pane.serverID = new }
+        for index in tabs.indices where tabs[index].serverID == old { tabs[index].serverID = new }
+    }
 }

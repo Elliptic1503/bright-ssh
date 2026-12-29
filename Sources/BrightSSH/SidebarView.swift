@@ -91,10 +91,12 @@ struct SidebarView: View {
     @ViewBuilder private func rowMenu(_ server: Server) -> some View {
         Button("Connect") { model.connect(to: server) }
         Button("Connect As…") { model.connectAsRequest = server }
+        Button("Dashboard") { model.deck.openDashboard(server) }
         Button("Settings…") { model.settingsRequest = server }
         Divider()
         Button("Copy ssh Command") { model.copyCommand(for: server) }
         Button("Check Now") { model.checkNow([server]) }.disabled(!model.canCheck(server))
+        Toggle("Login Checks", isOn: Binding(get: { model.state.loginChecks.contains(server.id) }, set: { model.setLoginChecks($0, for: server) }))
         Divider()
         Menu("Move to Group") {
             let current = model.state.group(of: server.id)
