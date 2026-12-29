@@ -132,11 +132,12 @@ struct Container: Sendable, CustomTestStringConvertible {
         #expect(!copy.output.contains(password))
         #expect(try await prove() == .works)
 
-        // Exactly one line was added, below the ones that were there.
+        // One line was added, below the one that was there. The other case adds its own key to the same file meanwhile.
         if hasSavedPassword {
             let keys = try await background.pool.run("cat ~/.ssh/authorized_keys\n", on: target)
+            let old = try String(contentsOfFile: folder + "/key.pub", encoding: .utf8)
             let line = String(decoding: try SafeFile.read(key.path + ".pub") ?? Data(), as: UTF8.self)
-            #expect(keys.hasSuffix(line) && keys.components(separatedBy: line).count == 2 && keys.split(separator: "\n").count >= 2)
+            #expect(keys.hasPrefix(old) && keys.components(separatedBy: "\n" + line).count == 2 && keys.hasSuffix("\n"), "\(keys)")
             #expect(try await background.pool.run("stat -c %a ~/.ssh ~/.ssh/authorized_keys\n", on: target).split(separator: "\n").first == "700")
         }
         await background.pool.closeAll()

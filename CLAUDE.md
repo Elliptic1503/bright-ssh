@@ -8,6 +8,7 @@ Native SSH manager for Apple silicon Macs. Swift 6, SwiftUI, AppKit where SwiftU
 - `scripts/demo.sh [--logins] [extra servers]`: runs the app against made-up servers on localhost. `--logins` adds Docker containers to log in to.
 - `scripts/test-containers.sh`: login tests on Debian, Ubuntu and Rocky. Needs Docker, so CI doesn't run them.
 - `scripts/check-release.sh <app or dmg>`: fails if a build names a certificate or contains a home folder path. CI and the release workflow run it.
+- `scripts/make-dmg.sh`: packs `build/SSHine.app` into a disk image with a checksum. Releases are made as [RELEASING.md](RELEASING.md) says, never from here.
 
 ## Layout
 - `Sources/SSHineCore`: all logic, no UI. New logic goes here, with tests.
@@ -21,6 +22,7 @@ Native SSH manager for Apple silicon Macs. Swift 6, SwiftUI, AppKit where SwiftU
 
 ## Drawing
 - A SwiftUI animation redraws the window for every frame. For anything that keeps moving use `Drifting`, and don't animate changes too small to see. `symbolEffect` counts too: one repeating symbol cost 13% CPU.
+- The server list gets a new `id` once the servers have loaded. Filling the empty list in place makes AppKit log a "reentrant operation" warning.
 - Keep the menus' shape constant: disable items instead of removing them. A shortcut pressed while a menu is rebuilt gets lost.
 - Give text with `fixedSize(vertical:)` a minimum width, or the split view measures it with no width at all and pushes the window's contents out at the top.
 - Above `Drifting`, read the pointer with `PointerReader`, which doesn't depend on what SwiftUI thinks is underneath.
@@ -32,7 +34,7 @@ Native SSH manager for Apple silicon Macs. Swift 6, SwiftUI, AppKit where SwiftU
 - Treat hostnames, settings and server output as untrusted. Build argument lists, never shell strings. Check names with `InputCheck`, and put `--` before the host.
 - Never accept or replace a host key automatically.
 - Secrets never go in arguments, environment variables, temporary files or logs.
-- Never put real hostnames, addresses, usernames or signing identities in the repo. Use `example.org` and `192.0.2.0/24`.
+- Never put real hostnames, addresses, usernames or signing identities in the repo. Use `example.org` and `192.0.2.0/24`. The screenshots in `docs/` come from `scripts/demo.sh --logins`.
 - The author stays private: no real name, email or Mac username in code, docs, commits, screenshots or builds. Commit as `Elliptic1503` with the GitHub noreply address. The copyright holder is "SSHine contributors".
 - Public builds come only from the release workflow, signed ad hoc. Local builds may use a personal certificate, so never share them.
 - SSH Pilot is a reference for behaviour only. Don't read or copy its source, so the MIT licence stays clean.

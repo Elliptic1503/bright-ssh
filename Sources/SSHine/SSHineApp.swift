@@ -15,7 +15,7 @@ struct SSHineApp: App {
                 .onAppear { delegate.model = model }
         }
         .defaultSize(width: 1100, height: 720)
-        .commands { ServerCommands(model: model); TerminalCommands(model: model); FileCommands(model: model) }
+        .commands { ServerCommands(model: model); TerminalCommands(model: model); FileCommands(model: model); HelpCommands() }
 
         Settings { SettingsView().environment(model) }
     }
@@ -50,6 +50,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         alert.addButton(withTitle: "Quit")
         alert.addButton(withTitle: "Cancel")
         return alert.runModal() == .alertFirstButtonReturn ? .terminateNow : .terminateCancel
+    }
+}
+
+struct HelpCommands: Commands {
+    private static let page = URL(string: "https://github.com/Elliptic1503/sshine")!
+
+    var body: some Commands {
+        CommandGroup(replacing: .help) {
+            // These open in the browser. The app itself never contacts GitHub.
+            Link("SSHine Help", destination: Self.page.appending(path: "blob/main/README.md"))
+            Link("Report a Problem", destination: Self.page.appending(path: "issues"))
+            Divider()
+            Button("Acknowledgements") {
+                if let file = Bundle.main.url(forResource: "Acknowledgements", withExtension: "txt") { NSWorkspace.shared.open(file) }
+            }
+        }
     }
 }
 

@@ -2,9 +2,25 @@
 
 A small native SSH manager for Apple silicon Macs. It lists the servers you already have in `~/.ssh`, shows which are online, opens them in tabs and splits, and leaves every connection to macOS's own `/usr/bin/ssh`, so your keys, agent, jump hosts and `Match` rules work as they do in Terminal.
 
-**Status: early development.** Milestone 5 of 6 is done. There's no release yet.
+![The list of servers, and a live dashboard where the CPU is a sun and memory is water in a glass](docs/dashboard.png)
 
-## What works now
+The app is about 7 MB and needs macOS 26 or later on Apple silicon. No account, no telemetry.
+
+## Install
+
+1. Download `SSHine-….dmg` from the [latest release](https://github.com/Elliptic1503/sshine/releases/latest), open it, and drag SSHine to Applications.
+2. Open SSHine. macOS says it can't check the app and won't open it, because it isn't notarised by Apple. Press Done.
+3. Go to System Settings > Privacy & Security, scroll down to the message about SSHine, and press Open Anyway.
+
+You only do this once per version. Notarising would put the author's name in the app, so instead, releases are built in the open by [GitHub Actions](.github/workflows/release.yml). To check that your download is the one GitHub built, put the `.sha256` file next to it and run:
+
+```bash
+cd ~/Downloads && shasum -a 256 -c SSHine-*.dmg.sha256
+```
+
+The first time it runs, macOS asks if SSHine may find devices on your local network. Without that, servers on your LAN show as unknown. After an update, macOS may ask again, also for access to passwords you saved.
+
+## What it does
 
 - The server list comes from `known_hosts` and your ssh config, including `Include` files, and updates when they change.
 - Groups, search, hiding, and quick connect by typing `user@host:port`.
@@ -21,14 +37,28 @@ A small native SSH manager for Apple silicon Macs. It lists the servers you alre
 - Key setup: make an Ed25519 key or pick one you have, put it on a server, and check that it really logs you in before making it that server's default.
 - A host key viewer that shows fingerprints, compares them with the server, and warns if a key has changed.
 
-Next come polish and the first release.
+| Terminals side by side, with broadcast on | The file browser |
+|---|---|
+| ![Two terminals with coloured borders, and a banner saying that typing goes to 4 terminals on 3 servers](docs/broadcast.png) | ![The files of a server, with sizes, dates and permissions](docs/files.png) |
+
+### Shortcuts
+
+| | |
+|---|---|
+| Quick Connect | ⌘K |
+| Connect, Dashboard, Files, Settings for the selected server | ⌘↩, ⌘B, ⌘E, ⌘I |
+| New tab, split right, split down | ⌘T, ⌘D, ⇧⌘D |
+| Move between terminals, between tabs | ⌥⌘ and an arrow, ⌘1 to ⌘9 |
+| Live numbers above a terminal | ⇧⌘B |
+| Broadcast, leave this terminal out | ⇧⌘I, ⌥⌘I |
+| Snippets | ⇧⌘S |
 
 ## Good to know
 
 - **Your ssh config:** server settings go in `~/.ssh/sshine.conf`, a file of the app's own. The first time you save one, the app shows you the single `Include` line it wants to add at the top of `~/.ssh/config`, and makes a dated backup. It never changes another line. Nothing is written until you agree.
 - **Undo** removes that line and moves `sshine.conf` to the Trash. It doesn't restore the backup, because other tools may have edited your config since.
 - **Your known hosts:** the app only removes stored keys, with `ssh-keygen -R`, after you confirm. New keys are accepted by you, in the terminal, as usual.
-- **Saved passwords** are sent only when ssh asks for that exact username and host, and once per connection. Jump hosts never get them. macOS may ask you to allow Keychain access again after you update or rebuild the app.
+- **Saved passwords** are sent only when ssh asks for that exact username and host, and once per connection. Jump hosts never get them.
 - **Broadcast** skips terminals that haven't finished logging in, and what you type in one of those stays there, so a password never reaches another server. Pasting more than one line asks first. Broadcast is always off when the app starts.
 - **Snippets** are saved as plain text in the app's own settings, so don't put passwords in them.
 - **Reopened tabs** start new logins. What was on screen isn't saved, and programs only survive if they ran in tmux or screen. When several reconnect together with the same login, one goes first and the others wait until it's in, so a wrong password isn't sent several times.
@@ -42,19 +72,18 @@ Next come polish and the first release.
 - **Deleting on a server** is final, because servers have no Trash. The app asks first, and never follows a link out of the folder.
 - **Key setup** uses `ssh-keygen` and `ssh-copy-id`. It never replaces a key you have and never touches the server's sshd settings. You type passwords and passphrases in a small terminal, and SSHine doesn't store them. If you like, ssh keeps the passphrase in your Keychain.
 - **Servers behind a jump host** show as unknown unless login checks are on, because a direct check would prove nothing.
-- **Local network:** macOS asks for permission the first time. Without it, servers on your LAN show as unknown.
 - **No telemetry.** The app contacts your servers and nothing else.
 
 ## Build it
 
-You need macOS 26 or later on Apple silicon, and Xcode 26.6 or later.
+You need Xcode 26.6 or later.
 
 ```bash
 scripts/build-app.sh
 open "build/SSHine.app"
 ```
 
-`scripts/demo.sh` runs the built app against made-up servers without touching your `~/.ssh`. With `--logins` it adds Docker containers you can log in to. `swift test` runs the tests, and `scripts/test-containers.sh` tests logins on Debian, Ubuntu and Rocky Linux.
+`scripts/demo.sh` runs the built app against made-up servers without touching your `~/.ssh`. With `--logins` it adds Docker containers you can log in to. `swift test` runs the tests, and `scripts/test-containers.sh` tests logins on Debian, Ubuntu and Rocky Linux. [RELEASING.md](RELEASING.md) explains how releases are made.
 
 ## Licence
 

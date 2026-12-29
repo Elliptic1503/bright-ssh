@@ -29,6 +29,8 @@ struct SidebarView: View {
                 }
             }
         }
+        // A new list once the servers are in. Filling the empty one makes SwiftUI trip over AppKit's table, with a warning.
+        .id(model.hasLoaded)
         .contextMenu(forSelectionType: Server.ID.self) { ids in
             if let server = model.server(ids.first) { rowMenu(server) }
         } primaryAction: { ids in

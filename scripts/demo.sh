@@ -74,11 +74,12 @@ host() { printf 'Host %s\n  HostName %s\n  Port %s\n  User %s\n\n' "$1" "$2" "$3
   for ((i = 0; i < extra; i++)); do host "node-$(printf %02d $i)" 127.0.0.1 $((base + ports + i)) admin; done
 } > "$demo/conf.d/work.conf"
 {
-  for ((i = 0; i < 5; i++)); do echo "[127.0.0.1]:$((base + i)) $(public host_key)"; done
+  # With --logins, containers take the place of ports 0, 3 and 4. Their keys would show up as servers without a name.
+  for i in $([[ -n "$logins" ]] && echo 1 2 || echo 0 1 2 3 4); do echo "[127.0.0.1]:$((base + i)) $(public host_key)"; done
   if [[ -n "$logins" ]]; then
     for entry in "$aurora" "$lighthouse" "$staging"; do echo "[127.0.0.1]:${entry%% *} ${entry#* }"; done
   fi
-  echo "[127.0.0.1]:$((base + 0)) $(public host_rsa)"
+  echo "[127.0.0.1]:$((base + 1)) $(public host_rsa)"
   echo "[127.0.0.1]:$((base + 5)) $(public other_key)"
   echo "github.com $(public other_key)"
   echo "wiki.example.org,192.0.2.80 $(public other_key)"

@@ -103,7 +103,7 @@ private struct FileBar: View {
             ScrollView(.horizontal) {
                 HStack(spacing: 2) {
                     ForEach(browser.folder?.trail ?? [], id: \.self) { path in
-                        if path.parent?.parent != nil || path.parent != nil { Image(systemName: "chevron.compact.right").foregroundStyle(.tertiary) }
+                        if path.parent != nil { Image(systemName: "chevron.compact.right").foregroundStyle(.tertiary) }
                         Button(path.name?.text ?? browser.name) { browser.open(path) }
                             .buttonStyle(.plain).padding(.horizontal, 4).padding(.vertical, 3).contentShape(.rect)
                             .fontWeight(path == browser.folder ? .semibold : .regular)

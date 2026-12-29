@@ -4,6 +4,7 @@ import SwiftUI
 struct ServerDetailView: View {
     @Environment(AppModel.self) private var model
     let server: Server
+    @State private var position = ScrollPosition()
 
     var body: some View {
         let status = model.status(of: server)
@@ -16,12 +17,14 @@ struct ServerDetailView: View {
                     passwordCard(PasswordAccount(resolved))
                 }
                 LoginCheckCard(server: server)
-                HostKeysCard(server: server)
+                // It's the last card, so what it found would otherwise be out of sight.
+                HostKeysCard(server: server) { withAnimation { position.scrollTo(edge: .bottom) } }
             }
             .padding(24)
             .frame(maxWidth: 760, alignment: .leading)
             .frame(maxWidth: .infinity)
         }
+        .scrollPosition($position)
         .background(alignment: .top) {
             LinearGradient(colors: [status.state.colour.opacity(0.16), .clear], startPoint: .top, endPoint: .bottom)
                 .frame(height: 220).ignoresSafeArea()

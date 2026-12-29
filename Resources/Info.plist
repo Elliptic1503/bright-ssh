@@ -16,7 +16,7 @@
 	<key>LSArchitecturePriority</key><array><string>arm64</string></array>
 	<key>LSMinimumSystemVersion</key><string>26.0</string>
 	<key>NSHighResolutionCapable</key><true/>
-	<key>NSHumanReadableCopyright</key><string>MIT licence. No telemetry.</string>
+	<key>NSHumanReadableCopyright</key><string>© 2026 SSHine contributors. MIT licence.</string>
 	<key>NSLocalNetworkUsageDescription</key><string>SSHine connects to the servers on your own network, both to check that they are online and to open SSH sessions.</string>
 	<key>NSPrincipalClass</key><string>NSApplication</string>
 </dict>

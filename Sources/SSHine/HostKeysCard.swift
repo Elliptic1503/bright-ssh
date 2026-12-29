@@ -4,6 +4,8 @@ import SwiftUI
 struct HostKeysCard: View {
     @Environment(AppModel.self) private var model
     let server: Server
+    /// Called once the result of a comparison is on the page.
+    let reveal: () -> Void
     @State private var comparison: Result<HostKeyComparison, ResolveError>?
     @State private var isComparing = false
     @State private var confirmsRemoval = false
@@ -26,7 +28,7 @@ struct HostKeysCard: View {
             if let files = otherKeyFiles {
                 Text("Your ssh config also looks in \(files).").font(.caption).foregroundStyle(.secondary)
             }
-            if let comparison { ComparisonResult(comparison: comparison) { confirmsRemoval = true } }
+            if let comparison { ComparisonResult(comparison: comparison) { confirmsRemoval = true }.onAppear { Task { reveal() } } }
             HStack {
                 Button("Compare with Server") { compare() }
                     .disabled(isComparing || server.resolved == nil)
