@@ -30,9 +30,8 @@ struct HistoryChart: View {
                     grid
                     FlowingMarks(samples: samples, series: series, scale: bottom...top, width: geometry.size.width)
                     if let hover, let sample = sample(at: hover.x, width: geometry.size.width) { details(sample, geometry.size) }
+                    PointerReader { hover = $0 }
                 }
-                .contentShape(.rect)
-                .onContinuousHover { phase in if case .active(let point) = phase { hover = point } else { hover = nil } }
             }
             .frame(height: height)
             .clipShape(.rect(cornerRadius: 4))
@@ -108,12 +107,7 @@ private struct FlowingMarks: View {
         // How far the new sample pushed everything to the left.
         let step = min(10, max(0, end.timeIntervalSince(previous))) / LiveStats.window * width
         let isStill = reduceMotion || !model.isVisible
-        chart(until: end).keyframeAnimator(initialValue: 0.0, trigger: isStill ? .distantPast : end) { content, shift in
-            content.offset(x: shift)
-        } keyframes: { _ in
-            MoveKeyframe(isStill ? 0 : step)
-            LinearKeyframe(0, duration: LiveStats.interval)
-        }
+        Drifting(motion: isStill ? .still : .arriving(from: step, duration: LiveStats.interval, id: end)) { chart(until: end) }
     }
 
     private func chart(until end: Date) -> some View {

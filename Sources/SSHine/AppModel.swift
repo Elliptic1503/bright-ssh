@@ -229,6 +229,11 @@ final class AppModel {
         state.loginChecks.contains(server.id) || liveStats[server.target] != nil ? logins[server.target] : nil
     }
 
+    /// Login checks of a server have stopped until someone looks at it.
+    func hasStoppedLogin(_ server: Server) -> Bool {
+        state.loginChecks.contains(server.id) && !state.hidden.contains(server.id) && logins[server.target]?.problem?.needsUser == true
+    }
+
     func isChecking(_ server: Server) -> Bool { server.resolved.flatMap { reports[$0.endpoint] }?.isChecking ?? false }
 
     func canCheck(_ server: Server) -> Bool {

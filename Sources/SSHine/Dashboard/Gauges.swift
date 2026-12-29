@@ -35,11 +35,27 @@ nonisolated struct AnimatableValues: VectorArithmetic {
     }
 }
 
+extension Double {
+    /// To a whole per cent. Every movement of a gauge redraws the window for as long as it lasts,
+    /// so changes too small to see shouldn't start one.
+    nonisolated var wholePercent: Double { (self * 100).rounded() / 100 }
+}
+
+extension Animation {
+    /// Well within the time between two samples.
+    static let gauge = Animation.smooth(duration: 0.6)
+}
+
 /// CPU use as a sun. Its rays are the cores, and grow with their load.
 struct SunGauge: View {
     let cpu: Double
     let cores: [Double]
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    init(cpu: Double, cores: [Double]) {
+        self.cpu = cpu.wholePercent
+        self.cores = cores.map(\.wholePercent)
+    }
 
     var body: some View {
         GeometryReader { geometry in
@@ -63,7 +79,7 @@ struct SunGauge: View {
             }
             .frame(width: geometry.size.width, height: geometry.size.height)
         }
-        .animation(reduceMotion ? nil : .smooth(duration: 0.9), value: cores)
+        .animation(reduceMotion ? nil : .gauge, value: cores)
         .accessibilityElement()
         .accessibilityLabel("CPU")
         .accessibilityValue(Text("\(cpu, format: .percent.precision(.fractionLength(0))) of \(cores.count) cores"))
@@ -102,12 +118,30 @@ struct WaterGauge: View {
     @Environment(AppModel.self) private var model
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    init(level: Double, caption: String) {
+        self.level = level.wholePercent
+        self.caption = caption
+    }
+
     var body: some View {
         let isStill = reduceMotion || !model.isVisible
-        TimelineView(.animation(minimumInterval: 1 / 20, paused: isStill)) { timeline in
-            Water(level: level, phase: isStill ? 0 : timeline.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 600), swell: isStill ? 0 : 1)
+        ZStack {
+            Circle().fill(StatsColour.memory.opacity(0.08))
+            GeometryReader { geometry in
+                let size = geometry.size, wavelength = size.width / 1.3
+                // Two waves at different speeds never look like a loop.
+                ForEach([(seconds: 5.7, start: 0.0, opacity: 0.28), (seconds: 3.7, start: 0.34, opacity: 0.42)], id: \.seconds) { wave in
+                    Drifting(motion: isStill ? .still : .looping(by: wavelength, duration: wave.seconds)) {
+                        Wave(wavelength: wavelength, height: isStill ? 0 : 2.5, start: wave.start).fill(StatsColour.memory.opacity(wave.opacity))
+                    }
+                    .frame(width: size.width + wavelength, height: size.height)
+                    .offset(y: size.height * (1 - min(1, max(0, level))) - 2.5)
+                }
+            }
+            .clipShape(.circle)
+            Circle().strokeBorder(StatsColour.memory.opacity(0.55), lineWidth: 1.5)
         }
-        .animation(reduceMotion ? nil : .smooth(duration: 0.9), value: level)
+        .animation(reduceMotion ? nil : .gauge, value: level)
         .overlay {
             VStack(spacing: 0) {
                 Text(level, format: .percent.precision(.fractionLength(0))).font(.system(size: 26, weight: .semibold)).contentTransition(.numericText(value: level))
@@ -120,34 +154,21 @@ struct WaterGauge: View {
     }
 }
 
-private struct Water: View, Animatable {
-    var level: Double
-    var phase: Double
-    var swell: Double
-    var animatableData: Double {
-        get { level }
-        set { level = newValue }
-    }
+/// Water with a rippled surface. The ripple starts at the top edge.
+private nonisolated struct Wave: Shape {
+    let wavelength: CGFloat
+    let height: CGFloat
+    /// 0 to 1, as a part of the wavelength.
+    let start: Double
 
-    var body: some View {
-        Canvas { context, size in
-            let circle = Path(ellipseIn: CGRect(origin: .zero, size: size).insetBy(dx: 1.5, dy: 1.5))
-            context.fill(circle, with: .color(StatsColour.memory.opacity(0.08)))
-            context.drawLayer { layer in
-                layer.clip(to: circle)
-                for (speed, shift, opacity) in [(1.1, 0.0, 0.28), (1.7, 2.1, 0.42)] {
-                    var wave = Path()
-                    let top = size.height * (1 - min(1, max(0, level)))
-                    wave.move(to: CGPoint(x: 0, y: size.height))
-                    for x in stride(from: 0, through: size.width, by: 3) {
-                        wave.addLine(to: CGPoint(x: x, y: top + swell * 2.5 * sin(x / size.width * 2 * .pi * 1.3 + phase * speed + shift)))
-                    }
-                    wave.addLine(to: CGPoint(x: size.width, y: size.height))
-                    layer.fill(wave, with: .color(StatsColour.memory.opacity(opacity)))
-                }
-            }
-            context.stroke(circle, with: .color(StatsColour.memory.opacity(0.55)), lineWidth: 1.5)
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        path.move(to: CGPoint(x: rect.minX, y: rect.maxY + 5))
+        for x in stride(from: rect.minX, through: rect.maxX + 3, by: 3) {
+            path.addLine(to: CGPoint(x: x, y: rect.minY + 2.5 + height * sin((x / wavelength + start) * 2 * .pi)))
         }
+        path.addLine(to: CGPoint(x: rect.maxX + 3, y: rect.maxY + 5))
+        return path
     }
 }
 
@@ -157,6 +178,8 @@ struct CoreBars: View {
     @State private var hovered: Int?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    init(cores: [Double]) { self.cores = cores.map(\.wholePercent) }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             GeometryReader { geometry in
@@ -164,7 +187,7 @@ struct CoreBars: View {
                     CoreColumns(values: .init(values: cores.map { _ in 1 })).fill(StatsColour.cpu.opacity(0.14))
                     CoreColumns(values: .init(values: cores)).fill(StatsColour.cpu)
                 }
-                .animation(reduceMotion ? nil : .smooth(duration: 0.9), value: cores)
+                .animation(reduceMotion ? nil : .gauge, value: cores)
                 .contentShape(.rect)
                 .onContinuousHover { phase in
                     guard case .active(let point) = phase else { hovered = nil; return }
@@ -224,7 +247,7 @@ struct UsageBar: View {
             }
         }
         .frame(height: height)
-        .animation(reduceMotion ? nil : .smooth(duration: 0.9), value: fraction)
+        .animation(reduceMotion ? nil : .gauge, value: fraction.wholePercent)
         .accessibilityHidden(true)
     }
 }

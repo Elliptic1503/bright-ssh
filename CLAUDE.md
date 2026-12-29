@@ -15,6 +15,10 @@ Native SSH manager for Apple silicon Macs. Swift 6, SwiftUI, AppKit where SwiftU
 - `Sources/Askpass`: the helper ssh runs to ask for a password. It decides nothing: `AskpassServer` in the app does.
 - `Tests/IntegrationTests`: uses a throwaway sshd on localhost. In a child between `fork` and `exec`, make only plain system calls: even a `for` loop over an array can crash there.
 
+## Drawing
+- A SwiftUI animation redraws the window for every frame. For anything that keeps moving use `Drifting`, and don't animate changes too small to see.
+- Above `Drifting`, read the pointer with `PointerReader`, which doesn't depend on what SwiftUI thinks is underneath.
+
 ## Rules
 - Every connection goes through `/usr/bin/ssh`. No SSH libraries.
 - SwiftTerm, pinned to an exact version, is the only direct dependency allowed. Ask before adding another.

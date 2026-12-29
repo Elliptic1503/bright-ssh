@@ -26,7 +26,7 @@ Next come broadcast, snippets and session restore, then key setup and a file bro
 - **Saved passwords** are sent only when ssh asks for that exact username and host, and once per connection. Jump hosts never get them. macOS may ask you to allow Keychain access again after you update or rebuild the app.
 - **Servers can't read your clipboard.** Letting them copy to it, as tmux and vim do, is off until you allow it in Settings.
 - **Online checks** open a connection to the ssh port every 5 minutes and close it without logging in. fail2ban's `ddos` and `aggressive` modes count these, so checking more often can get your Mac banned.
-- **Login checks** log in every 15 minutes with your keys, or a saved password. If a server refuses, the app stops trying it, even after a restart, until you press Try Again or change its username, key or password. They never accept a new or changed host key.
+- **Login checks** log in every 15 minutes with your keys, or a saved password. If a server refuses, the app marks it in the list and stops trying it, even after a restart, until you press Try Again or change its username, key or password. They never accept a new or changed host key.
 - **Reboot needed** comes from `/run/reboot-required`, from `needs-restarting` on the Red Hat family, or from comparing the running kernel with the newest one installed. If none of these can tell, as in a container, the app says so instead of guessing.
 - **The dashboard** installs nothing. A small `sh` loop reads `/proc` and `df` over one ssh connection, and ends when you close the dashboard or the connection drops.
 - **Servers behind a jump host** show as unknown unless login checks are on, because a direct check would prove nothing.
