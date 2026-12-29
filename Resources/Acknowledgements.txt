@@ -1,4 +1,4 @@
-Bright SSH includes SwiftTerm (https://github.com/migueldeicaza/SwiftTerm).
+SSHine includes SwiftTerm (https://github.com/migueldeicaza/SwiftTerm).
 Its link checks are adapted from Ghostty, Copyright (c) 2024 Mitchell Hashimoto, Ghostty contributors,
 under the same MIT licence.
 

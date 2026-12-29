@@ -25,12 +25,14 @@ jobs:
         run: swift test
       - name: Build the app
         run: scripts/build-app.sh release
+      - name: Check that nothing in it names a person
+        run: scripts/check-release.sh build/SSHine.app
       - name: Check the bundle
         run: |
-          codesign --verify --strict --deep --verbose=2 "build/Bright SSH.app"
-          for program in MacOS/BrightSSH Helpers/bright-ssh-askpass; do
-            test "$(lipo -archs "build/Bright SSH.app/Contents/$program")" = arm64
-            codesign -d --verbose=2 "build/Bright SSH.app/Contents/$program" 2>&1 | grep -q 'flags=.*runtime'
+          codesign --verify --strict --deep --verbose=2 "build/SSHine.app"
+          for program in MacOS/SSHine Helpers/sshine-askpass; do
+            test "$(lipo -archs "build/SSHine.app/Contents/$program")" = arm64
+            codesign -d --verbose=2 "build/SSHine.app/Contents/$program" 2>&1 | grep -q 'flags=.*runtime'
           done
-          test -s "build/Bright SSH.app/Contents/Resources/Acknowledgements.txt"
-          size=$(du -sk "build/Bright SSH.app" | cut -f1); echo "App size: $size KB"; test "$size" -lt 25600
+          test -s "build/SSHine.app/Contents/Resources/Acknowledgements.txt"
+          size=$(du -sk "build/SSHine.app" | cut -f1); echo "App size: $size KB"; test "$size" -lt 25600

@@ -2,7 +2,7 @@
 import PackageDescription
 
 let package = Package(
-    name: "BrightSSH",
+    name: "SSHine",
     platforms: [.macOS(.v26)],
     dependencies: [
         // The only dependency. No traits, which leaves out its PNG library.
@@ -10,17 +10,17 @@ let package = Package(
     ],
     targets: [
         // All logic lives here, with no UI, so it can be tested from the command line.
-        .target(name: "BrightCore"),
+        .target(name: "SSHineCore"),
         .executableTarget(
-            name: "BrightSSH",
-            dependencies: ["BrightCore", .product(name: "SwiftTerm", package: "SwiftTerm")],
+            name: "SSHine",
+            dependencies: ["SSHineCore", .product(name: "SwiftTerm", package: "SwiftTerm")],
             swiftSettings: [.defaultIsolation(MainActor.self)]
         ),
         // The small program ssh runs to ask for a password.
-        .executableTarget(name: "bright-ssh-askpass", path: "Sources/Askpass"),
-        .testTarget(name: "BrightCoreTests", dependencies: ["BrightCore"]),
+        .executableTarget(name: "sshine-askpass", path: "Sources/Askpass"),
+        .testTarget(name: "SSHineCoreTests", dependencies: ["SSHineCore"]),
         // Runs a throwaway sshd on localhost. Never touches ~/.ssh.
-        .testTarget(name: "IntegrationTests", dependencies: ["BrightCore", "bright-ssh-askpass"]),
+        .testTarget(name: "IntegrationTests", dependencies: ["SSHineCore", "sshine-askpass"]),
     ],
     swiftLanguageModes: [.v6]
 )

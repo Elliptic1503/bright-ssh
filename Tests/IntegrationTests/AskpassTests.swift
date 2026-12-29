@@ -1,6 +1,6 @@
 import Foundation
 import Testing
-@testable import BrightCore
+@testable import SSHineCore
 
 /// Counts how often a password was looked up.
 final class AskpassServerBox: @unchecked Sendable {
@@ -87,7 +87,7 @@ final class AskpassServerBox: @unchecked Sendable {
 
     @Test func asksInThePaneIfTheAppIsGone() async throws {
         let process = try PTYProcess("/bin/sh", ["-c", #""$1" "$2" | (read -r a; echo "got[$a]")"#, "sh", askpassHelper, Self.prompt],
-                                     environment: ["BRIGHT_SSH_ASKPASS_SOCKET": "/nonexistent/socket"])
+                                     environment: ["SSHINE_ASKPASS_SOCKET": "/nonexistent/socket"])
         #expect(await process.waitFor(Self.prompt))
         process.type("x\n")
         #expect(await process.waitFor("got[x]"))

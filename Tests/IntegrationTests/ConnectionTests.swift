@@ -1,6 +1,6 @@
 import Foundation
 import Testing
-@testable import BrightCore
+@testable import SSHineCore
 
 /// The shared background connection, against a throwaway sshd on this Mac.
 @Suite struct ConnectionTests {

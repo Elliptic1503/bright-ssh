@@ -1,0 +1,124 @@
+import SSHineCore
+import SwiftUI
+
+struct ServerDetailView: View {
+    @Environment(AppModel.self) private var model
+    let server: Server
+
+    var body: some View {
+        let status = model.status(of: server)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 20) {
+                header(status)
+                Card("Connection", symbol: "point.3.connected.trianglepath.dotted") { connection }
+                if let resolved = server.resolved { passwordCard(PasswordAccount(resolved)) }
+                LoginCheckCard(server: server)
+                HostKeysCard(server: server)
+            }
+            .padding(24)
+            .frame(maxWidth: 760, alignment: .leading)
+            .frame(maxWidth: .infinity)
+        }
+        .background(alignment: .top) {
+            LinearGradient(colors: [status.state.colour.opacity(0.16), .clear], startPoint: .top, endPoint: .bottom)
+                .frame(height: 220).ignoresSafeArea()
+        }
+        .navigationTitle(server.displayName)
+    }
+
+    private func header(_ status: ServerStatus) -> some View {
+        HStack(alignment: .top, spacing: 16) {
+            StatusBadge(status: status, size: 40)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(server.displayName).font(.largeTitle.bold()).textSelection(.enabled)
+                Text(status.summary).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                if model.isChecking(server) { Text("Checking now…").font(.caption).foregroundStyle(.secondary) }
+            }
+            Spacer()
+            Button("Settings…", systemImage: "slider.horizontal.3") { model.settingsRequest = server }.controlSize(.large)
+            Button("Dashboard", systemImage: "gauge.with.dots.needle.bottom.50percent") { model.deck.openDashboard(server) }.controlSize(.large)
+            Button("Connect", systemImage: "terminal") { model.connect(to: server) }
+                .buttonStyle(.glassProminent)
+                .controlSize(.large)
+        }
+    }
+
+    @ViewBuilder private var connection: some View {
+        if let resolved = server.resolved {
+            Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 16, verticalSpacing: 8) {
+                row("Host", resolved.hostname)
+                row("Port", String(resolved.port))
+                row("Username", resolved.user)
+                if let route = resolved.indirectRoute { row("Route", "Through \(route)") }
+                // The host and port are already shown above.
+                let names = server.otherNames.map(Server.displayName).filter { ![resolved.hostname, resolved.endpoint.description].contains($0) }
+                if !names.isEmpty { row("Also known as", names.joined(separator: ", ")) }
+                if let set = server.settings.map(Self.summary), !set.isEmpty { row("Set here", set) }
+                row("Source", source)
+            }
+        } else {
+            Text(server.problem ?? "Reading the ssh settings…").foregroundStyle(.secondary)
+        }
+    }
+
+    private func passwordCard(_ account: PasswordAccount) -> some View {
+        Card("Password", symbol: "lock") {
+            let isSaved = model.hasPassword(for: account)
+            HStack(alignment: .firstTextBaseline) {
+                Text(isSaved ? "A password for \(account.description) is saved in your Keychain. Your keys are still tried first."
+                    : "None saved for \(account.description). If your keys don't work, ssh asks in the terminal.")
+                    .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Spacer()
+                if isSaved { Button("Remove", role: .destructive) { model.removePassword(for: account) } }
+                Button(isSaved ? "Change…" : "Save Password…") { model.passwordRequest = account }
+            }
+        }
+    }
+
+    private func row(_ title: String, _ value: String) -> some View {
+        GridRow {
+            Text(title).foregroundStyle(.secondary).gridColumnAlignment(.trailing)
+            Text(value).textSelection(.enabled)
+        }
+    }
+
+    /// Which values come from the app rather than from the rest of the ssh config.
+    private static func summary(_ settings: ServerSettings) -> String {
+        [settings.user.map { _ in "username" }, settings.port.map { _ in "port" }, settings.identityFile.map { "key \($0)" },
+         settings.proxyJump.map { _ in "jump host" }, settings.forwardAgent.map { _ in "agent forwarding" },
+         settings.compression.map { _ in "compression" }, settings.keepAlive.map { _ in "keep-alive" }]
+            .compactMap { $0 }.joined(separator: ", ")
+    }
+
+    private var source: String {
+        switch server.origin {
+        case .config(_, 0): "Named in SSHine"
+        case .config(let file, let line): "\((file as NSString).abbreviatingWithTildeInPath), line \(line)"
+        case .knownHosts: "known_hosts"
+        case .added: "Added with Quick Connect"
+        }
+    }
+}
+
+struct Card<Content: View>: View {
+    let title: String
+    let symbol: String
+    @ViewBuilder let content: Content
+
+    init(_ title: String, symbol: String, @ViewBuilder content: () -> Content) {
+        self.title = title
+        self.symbol = symbol
+        self.content = content()
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Label(title, systemImage: symbol).font(.headline)
+            content
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.background.secondary, in: .rect(cornerRadius: 14))
+        .overlay { RoundedRectangle(cornerRadius: 14).strokeBorder(.separator.opacity(0.6)) }
+    }
+}

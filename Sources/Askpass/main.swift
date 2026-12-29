@@ -26,7 +26,7 @@ func readAll(_ descriptor: Int32, limit: Int) -> [UInt8] {
 
 /// The password, or nil if the app says to ask.
 func askApp(_ prompt: String) -> [UInt8]? {
-    guard let path = getenv("BRIGHT_SSH_ASKPASS_SOCKET") else { return nil }
+    guard let path = getenv("SSHINE_ASKPASS_SOCKET") else { return nil }
     let descriptor = socket(AF_UNIX, SOCK_STREAM, 0)
     guard descriptor >= 0 else { return nil }
     defer { close(descriptor) }
@@ -47,7 +47,7 @@ func askApp(_ prompt: String) -> [UInt8]? {
 /// Asks in the pane. Only ssh's own host key question shows what's typed.
 func askInTerminal(_ prompt: String, echo: Bool) -> [UInt8]? {
     // A login in the background has nobody to ask, even if the app was started from a terminal.
-    guard getenv("BRIGHT_SSH_ASKPASS_ONLY") == nil else { return nil }
+    guard getenv("SSHINE_ASKPASS_ONLY") == nil else { return nil }
     let terminal = open("/dev/tty", O_RDWR | O_CLOEXEC)
     guard terminal >= 0 else { return nil }
     defer { close(terminal) }

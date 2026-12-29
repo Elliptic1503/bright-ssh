@@ -1,4 +1,4 @@
-# Bright SSH
+# SSHine
 
 A small native SSH manager for Apple silicon Macs. It lists the servers you already have in `~/.ssh`, shows which are online, opens them in tabs and splits, and leaves every connection to macOS's own `/usr/bin/ssh`, so your keys, agent, jump hosts and `Match` rules work as they do in Terminal.
 
@@ -20,8 +20,8 @@ Next come broadcast, snippets and session restore, then key setup and a file bro
 
 ## Good to know
 
-- **Your ssh config:** server settings go in `~/.ssh/brightssh.conf`, a file of the app's own. The first time you save one, the app shows you the single `Include` line it wants to add at the top of `~/.ssh/config`, and makes a dated backup. It never changes another line. Nothing is written until you agree.
-- **Undo** removes that line and moves `brightssh.conf` to the Trash. It doesn't restore the backup, because other tools may have edited your config since.
+- **Your ssh config:** server settings go in `~/.ssh/sshine.conf`, a file of the app's own. The first time you save one, the app shows you the single `Include` line it wants to add at the top of `~/.ssh/config`, and makes a dated backup. It never changes another line. Nothing is written until you agree.
+- **Undo** removes that line and moves `sshine.conf` to the Trash. It doesn't restore the backup, because other tools may have edited your config since.
 - **Your known hosts:** the app only removes stored keys, with `ssh-keygen -R`, after you confirm. New keys are accepted by you, in the terminal, as usual.
 - **Saved passwords** are sent only when ssh asks for that exact username and host, and once per connection. Jump hosts never get them. macOS may ask you to allow Keychain access again after you update or rebuild the app.
 - **Servers can't read your clipboard.** Letting them copy to it, as tmux and vim do, is off until you allow it in Settings.
@@ -39,7 +39,7 @@ You need macOS 26 or later on Apple silicon, and Xcode 26.6 or later.
 
 ```bash
 scripts/build-app.sh
-open "build/Bright SSH.app"
+open "build/SSHine.app"
 ```
 
 `scripts/demo.sh` runs the built app against made-up servers without touching your `~/.ssh`. With `--logins` it adds Docker containers you can log in to. `swift test` runs the tests, and `scripts/test-containers.sh` tests logins on Debian, Ubuntu and Rocky Linux.

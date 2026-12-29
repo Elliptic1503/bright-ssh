@@ -1,6 +1,6 @@
 import Foundation
 import Testing
-@testable import BrightCore
+@testable import SSHineCore
 
 private func key(_ name: String) -> String { "ssh-ed25519 " + Data("key-\(name)".utf8).base64EncodedString() }
 

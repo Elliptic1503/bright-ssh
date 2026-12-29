@@ -1,16 +1,17 @@
-# Bright SSH
+# SSHine
 
 Native SSH manager for Apple silicon Macs. Swift 6, SwiftUI, AppKit where SwiftUI falls short. macOS 26 or later, arm64 only.
 
 ## Commands
 - `swift test`: all tests. `swift test --filter CatalogTests` runs one suite.
-- `scripts/build-app.sh [release|debug]`: builds and signs `build/Bright SSH.app`.
+- `scripts/build-app.sh [release|debug]`: builds and signs `build/SSHine.app`.
 - `scripts/demo.sh [--logins] [extra servers]`: runs the app against made-up servers on localhost. `--logins` adds Docker containers to log in to.
 - `scripts/test-containers.sh`: login tests on Debian, Ubuntu and Rocky. Needs Docker, so CI doesn't run them.
+- `scripts/check-release.sh <app or dmg>`: fails if a build names a certificate or contains a home folder path. CI and the release workflow run it.
 
 ## Layout
-- `Sources/BrightCore`: all logic, no UI. New logic goes here, with tests.
-- `Sources/BrightSSH`: the app. Terminal panes, tabs and splits are in `Terminal/`, live numbers in `Dashboard/`.
+- `Sources/SSHineCore`: all logic, no UI. New logic goes here, with tests.
+- `Sources/SSHine`: the app. Terminal panes, tabs and splits are in `Terminal/`, live numbers in `Dashboard/`.
 - `Sources/Askpass`: the helper ssh runs to ask for a password. It decides nothing: `AskpassServer` in the app does.
 - `Tests/IntegrationTests`: uses a throwaway sshd on localhost. In a child between `fork` and `exec`, make only plain system calls: even a `for` loop over an array can crash there.
 
@@ -22,6 +23,8 @@ Native SSH manager for Apple silicon Macs. Swift 6, SwiftUI, AppKit where SwiftU
 - Never accept or replace a host key automatically.
 - Secrets never go in arguments, environment variables, temporary files or logs.
 - Never put real hostnames, addresses, usernames or signing identities in the repo. Use `example.org` and `192.0.2.0/24`.
+- The author stays private: no real name, email or Mac username in code, docs, commits, screenshots or builds. Commit as `Elliptic1503` with the GitHub noreply address. The copyright holder is "SSHine contributors".
+- Public builds come only from the release workflow, signed ad hoc. Local builds may use a personal certificate, so never share them.
 - SSH Pilot is a reference for behaviour only. Don't read or copy its source, so the MIT licence stays clean.
 - UK English in the UI and docs. No telemetry.
 - Online checks default to 5 minutes. More often can trigger fail2ban.

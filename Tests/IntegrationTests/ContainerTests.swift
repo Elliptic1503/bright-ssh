@@ -1,9 +1,9 @@
 import Foundation
 import Testing
-@testable import BrightCore
+@testable import SSHineCore
 
 /// Real logins to Debian, Ubuntu and Rocky. Only runs through scripts/test-containers.sh.
-private let containerFolder = ProcessInfo.processInfo.environment["BRIGHT_SSH_CONTAINERS"]
+private let containerFolder = ProcessInfo.processInfo.environment["SSHINE_CONTAINERS"]
 
 struct Container: Sendable, CustomTestStringConvertible {
     let system: String, port: Int, pamPort: Int, hostKey: String

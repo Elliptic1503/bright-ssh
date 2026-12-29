@@ -98,7 +98,7 @@ final class PTYProcess: @unchecked Sendable {
 let askpassHelper: String = {
     // The test bundle sits next to it in the build folder.
     final class Marker {}
-    return Bundle(for: Marker.self).bundleURL.deletingLastPathComponent().appending(path: "bright-ssh-askpass").path
+    return Bundle(for: Marker.self).bundleURL.deletingLastPathComponent().appending(path: "sshine-askpass").path
 }()
 
 func makeAskpassServer(helper: String = askpassHelper) throws -> AskpassServerBox { try AskpassServerBox(helper: helper) }

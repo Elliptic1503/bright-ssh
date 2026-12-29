@@ -33,23 +33,23 @@ CONF
 done
 
 if [[ -n "$logins" ]]; then
-  trap 'docker rm -f bright-ssh-demo-{aurora,lighthouse,staging} >/dev/null 2>&1' EXIT
+  trap 'docker rm -f sshine-demo-{aurora,lighthouse,staging} >/dev/null 2>&1' EXIT
   # Left over if the last run was killed.
-  docker rm -f bright-ssh-demo-{aurora,lighthouse,staging} >/dev/null 2>&1 || true
+  docker rm -f sshine-demo-{aurora,lighthouse,staging} >/dev/null 2>&1 || true
   key user_key ed25519 ''
   (umask 077; LC_ALL=C tr -dc 'a-z0-9' < /dev/urandom | head -c 12 > "$demo/password" || true)
   # Starts a container and prints its port and host key.
   container() {
-    docker build -q -t "bright-ssh-test-$2" -f "Tests/Containers/$2.Dockerfile" Tests/Containers >/dev/null
-    docker run -d --name "bright-ssh-demo-$1" --hostname "$1" -p 127.0.0.1::22 "bright-ssh-test-$2" >/dev/null
-    { printf 'alice:'; cat "$demo/password"; echo; } | docker exec -i "bright-ssh-demo-$1" chpasswd
+    docker build -q -t "sshine-test-$2" -f "Tests/Containers/$2.Dockerfile" Tests/Containers >/dev/null
+    docker run -d --name "sshine-demo-$1" --hostname "$1" -p 127.0.0.1::22 "sshine-test-$2" >/dev/null
+    { printf 'alice:'; cat "$demo/password"; echo; } | docker exec -i "sshine-demo-$1" chpasswd
     if [[ "$1" != lighthouse ]]; then
-      docker exec -i "bright-ssh-demo-$1" sh -c 'cat > /home/alice/.ssh/authorized_keys && chown alice /home/alice/.ssh/authorized_keys' < "$demo/user_key.pub"
+      docker exec -i "sshine-demo-$1" sh -c 'cat > /home/alice/.ssh/authorized_keys && chown alice /home/alice/.ssh/authorized_keys' < "$demo/user_key.pub"
     fi
-    echo "$(docker port "bright-ssh-demo-$1" 22 | sed 's/.*://') $(docker exec "bright-ssh-demo-$1" cat /etc/ssh/ssh_host_ed25519_key.pub | cut -d' ' -f1,2)"
+    echo "$(docker port "sshine-demo-$1" 22 | sed 's/.*://') $(docker exec "sshine-demo-$1" cat /etc/ssh/ssh_host_ed25519_key.pub | cut -d' ' -f1,2)"
   }
   aurora="$(container aurora debian)"; lighthouse="$(container lighthouse ubuntu)"; staging="$(container staging rocky)"
-  docker exec bright-ssh-demo-lighthouse touch /run/reboot-required
+  docker exec sshine-demo-lighthouse touch /run/reboot-required
 fi
 
 host() { printf 'Host %s\n  HostName %s\n  Port %s\n  User %s\n\n' "$1" "$2" "$3" "$4"; }
@@ -64,7 +64,8 @@ host() { printf 'Host %s\n  HostName %s\n  Port %s\n  User %s\n\n' "$1" "$2" "$3
   printf 'Host inner-db\n  HostName 10.20.0.5\n  User postgres\n  ProxyJump lighthouse\n\n'
   printf 'Host *.example.org\n  User alice\n\n'
   # Options don't reach the second ssh that a jump host needs, so the config repeats this one.
-  printf 'Host *\n  UserKnownHostsFile "%s"\n  GlobalKnownHostsFile /dev/null\n' "$demo/known_hosts"
+  # Without a user, the list would show your own username, also in screenshots.
+  printf 'Host *\n  User alice\n  UserKnownHostsFile "%s"\n  GlobalKnownHostsFile /dev/null\n' "$demo/known_hosts"
   if [[ -n "$logins" ]]; then printf '  IdentityFile "%s"\n  IdentitiesOnly yes\n' "$demo/user_key"; fi
 } > "$demo/config"
 {
@@ -86,14 +87,14 @@ host() { printf 'Host %s\n  HostName %s\n  Port %s\n  User %s\n\n' "$1" "$2" "$3
 } > "$demo/known_hosts"
 { echo "secret-one.example.org $(public other_key)"; echo "secret-two.example.org $(public other_key)"; } > "$demo/hashed"
 ssh-keygen -q -H -f "$demo/hashed" >/dev/null 2>&1; cat "$demo/hashed" >> "$demo/known_hosts"; rm -f "$demo/hashed" "$demo/hashed.old"
-mkdir -p "$demo/bright-ssh-state"
-cat > "$demo/bright-ssh-state/state.json" <<'JSON'
+mkdir -p "$demo/sshine-state"
+cat > "$demo/sshine-state/state.json" <<'JSON'
 {"groups":[{"id":"6F0E8C1A-0000-4000-8000-000000000001","name":"Home","servers":["aurora","media","backup","attic","printer-pi"]},
 {"id":"6F0E8C1A-0000-4000-8000-000000000002","name":"Work","servers":["staging","lighthouse","inner-db","replaced"]}],"hidden":["github.com"]}
 JSON
 
 for config in "$demo"/sshd_config.*; do /usr/sbin/sshd -D -f "$config" -E "$demo/sshd.log" & done
-trap 'kill $(jobs -p) 2>/dev/null; [[ -z "$logins" ]] || docker rm -f bright-ssh-demo-{aurora,lighthouse,staging} >/dev/null 2>&1' EXIT
+trap 'kill $(jobs -p) 2>/dev/null; [[ -z "$logins" ]] || docker rm -f sshine-demo-{aurora,lighthouse,staging} >/dev/null 2>&1' EXIT
 echo "Demo folder: $demo"
-[[ -n "${NO_APP:-}" ]] || open -n "build/Bright SSH.app" --args --ssh-dir "$demo"
+[[ -n "${NO_APP:-}" ]] || open -n "build/SSHine.app" --args --ssh-dir "$demo"
 wait
