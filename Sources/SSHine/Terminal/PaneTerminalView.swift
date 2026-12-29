@@ -4,10 +4,17 @@ import SwiftTerm
 
 /// The terminal itself. Everything printed in it comes from a server, so the parts of a terminal that
 /// reach into this Mac are switched off here or have to be allowed first.
-final class PaneTerminalView: LocalProcessTerminalView {
-    /// True once someone has pressed a key here. SwiftTerm sends typing straight to the process, past
-    /// `send(source:data:)`, so the deck watches key presses instead.
-    var hasInput = false
+final class PaneTerminalView: TerminalView {
+    /// Told about everything that happens here.
+    weak var pane: TerminalPane?
+    /// True once someone has typed something here.
+    private(set) var hasInput = false
+    /// Used on the thread that reads the output, too.
+    nonisolated let ssh = PaneProcess()
+    /// Set while a key from another terminal is passed on, so that it doesn't go round in circles.
+    private var isReceiving = false
+    /// Set while an input method, dictation or the emoji picker puts in text.
+    private var isInserting = false
     /// Where the current ssh's output starts. Rows before it belong to an earlier attempt.
     private var firstRow = 0
     private lazy var guardian = PaneDelegate(view: self)
@@ -17,21 +24,16 @@ final class PaneTerminalView: LocalProcessTerminalView {
             termName: "xterm-256color", cursorStyle: .steadyBlock, scrollback: 10_000,
             kittyGraphics: KittyGraphicsConfiguration(localMediaPolicy: []), kittyClipboardPolicy: [],
             enableRectangularAreaChecksum: false))
-        // SwiftTerm's own handler would give the clipboard to any server that asks for it.
         terminalDelegate = guardian
         optionAsMetaKey = false
         optionAsMetaKeyForFunctionalKeys = true
         applyTheme()
+        ssh.attach(to: feedSender) { [weak self] in self?.pane?.didEnd(status: $0) } onFailure: { [weak self] in self?.pane?.didFail($0) }
     }
 
     required init?(coder: NSCoder) { fatalError("Not used") }
 
     static func font(size: Double) -> NSFont { .monospacedSystemFont(ofSize: size, weight: .regular) }
-
-    var onClipboardWrite: ((String) -> Void)? {
-        get { guardian.onClipboardWrite }
-        set { guardian.onClipboardWrite = newValue }
-    }
 
     /// A path printed by a server isn't a file on this Mac.
     override func resolveLocalLink(_ link: String, shellDirectory: URL?) -> TerminalLocalLinkResolution { .blocked }
@@ -54,6 +56,84 @@ final class PaneTerminalView: LocalProcessTerminalView {
             let text = row.cells.map { $0.text.isEmpty || $0.text == "\0" ? " " : $0.text }.joined()
             if row.isWrapped, !lines.isEmpty { lines[lines.count - 1] += text } else { lines.append(text) }
         }
+    }
+
+    // MARK: Input
+
+    /// Replies to the server's questions, mouse reports and pastes. They're only for this terminal.
+    nonisolated override func send(source: Terminal, data: ArraySlice<UInt8>) { ssh.send(data) }
+
+    nonisolated override func terminalControlBytesForPaste(source: Terminal) -> Set<UInt8> {
+        ssh.specialBytes ?? super.terminalControlBytesForPaste(source: source)
+    }
+
+    /// Everything typed ends up here, one key at a time, once dead keys and input methods are done with it.
+    /// So do the arrow keys that SwiftTerm makes out of scrolling in a full-screen program.
+    fileprivate func deliver(_ bytes: ArraySlice<UInt8>) {
+        ssh.send(bytes)
+        guard !isReceiving, isTyping else { return }
+        hasInput = true
+        pane?.didType(Array(bytes))
+    }
+
+    private var isTyping: Bool {
+        if isInserting { return true }
+        guard window?.firstResponder === self, let event = NSApp.currentEvent else { return false }
+        return [.keyDown, .keyUp, .flagsChanged].contains(event.type)
+    }
+
+    var modes: KeyModes {
+        let modes = keyboardModes
+        return KeyModes(applicationCursor: modes.applicationCursor, applicationKeypad: modes.applicationKeypad,
+                        backspaceIsControlH: modes.backarrowKeyMode, kittyFlags: modes.kittyFlags.rawValue)
+    }
+
+    /// Takes a key that was typed in another terminal.
+    func receive(_ bytes: [UInt8], from modes: KeyModes) {
+        guard let bytes = modes.translate(bytes, to: self.modes) else { return }
+        pass(bytes)
+    }
+
+    /// Takes text the way this terminal's program wants a paste, and presses Return after it if asked to.
+    func receive(text: String, thenReturn: Bool = false) {
+        hasInput = true
+        pasteText(text)
+        if thenReturn { pass([0x0D]) }
+    }
+
+    private func pass(_ bytes: [UInt8]) {
+        hasInput = true
+        isReceiving = true
+        defer { isReceiving = false }
+        send(data: bytes[...])
+    }
+
+    override func insertText(_ string: Any, replacementRange: NSRange) {
+        // Dictation can put in several lines at once. That's as good as a paste.
+        if let text = string as? String, text.count > 1, Broadcast.needsConfirmation(toPaste: text), pane?.broadcastPaste(text) == true {
+            return unmarkText()
+        }
+        isInserting = true
+        defer { isInserting = false }
+        super.insertText(string, replacementRange: replacementRange)
+    }
+
+    override func paste(_ sender: Any) {
+        guard let text = NSPasteboard.general.string(forType: .string), !text.isEmpty else { return }
+        hasInput = true
+        if pane?.broadcastPaste(text) != true { super.paste(sender) }
+    }
+
+    // MARK: Size
+
+    override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); if window != nil { syncSize() } }
+    override func viewDidChangeBackingProperties() { super.viewDidChangeBackingProperties(); if window != nil { syncSize() } }
+
+    /// Tells ssh, and through it the server, how big the terminal is.
+    func syncSize() {
+        let grid = terminalDimensions, area = getOptimalFrameSize(), scale = window?.backingScaleFactor ?? 2
+        ssh.resize(winsize(ws_row: UInt16(clamping: grid.rows), ws_col: UInt16(clamping: grid.cols),
+                           ws_xpixel: UInt16(clamping: Int(area.width * scale)), ws_ypixel: UInt16(clamping: Int(area.height * scale))))
     }
 
     // MARK: Looks
@@ -91,27 +171,24 @@ struct TerminalTheme {
     }
 }
 
-/// Passes the terminal's events on, except the ones a server could abuse.
+/// Answers the terminal's questions, and refuses what a server could abuse.
 private final class PaneDelegate: TerminalViewDelegate {
-    private unowned let view: LocalProcessTerminalView
-    var onClipboardWrite: ((String) -> Void)?
+    private unowned let view: PaneTerminalView
 
-    init(view: LocalProcessTerminalView) { self.view = view }
+    init(view: PaneTerminalView) { self.view = view }
 
-    func sizeChanged(source: TerminalView, newCols: Int, newRows: Int) { view.sizeChanged(source: source, newCols: newCols, newRows: newRows) }
-    func setTerminalTitle(source: TerminalView, title: String) { view.setTerminalTitle(source: source, title: title) }
+    func sizeChanged(source: TerminalView, newCols: Int, newRows: Int) { view.syncSize() }
+    func setTerminalTitle(source: TerminalView, title: String) { view.pane?.didSetTitle(title) }
     func hostCurrentDirectoryUpdate(source: TerminalView, directory: String?) {}
-    func send(source: TerminalView, data: ArraySlice<UInt8>) { view.send(source: source, data: data) }
+    func send(source: TerminalView, data: ArraySlice<UInt8>) { view.deliver(data) }
     func scrolled(source: TerminalView, position: Double) {}
     func rangeChanged(source: TerminalView, startY: Int, endY: Int) {}
-    // SwiftTerm checks the link first, and asks before opening anything but a web page.
-    func requestOpenLink(source: TerminalView, request: TerminalLinkRequest) { view.requestOpenLink(source: source, request: request) }
-    func bell(source: TerminalView, style: BellStyle) { view.bell(source: source, style: style) }
+    // Links are left to SwiftTerm, which checks them first and asks before opening anything but a web page.
 
     /// A server never gets to see what's on the clipboard.
     func clipboardRead(source: TerminalView) -> Data? { nil }
     func clipboardCopy(source: TerminalView, content: Data) {
         guard let text = String(data: content, encoding: .utf8), !text.isEmpty else { return }
-        onClipboardWrite?(text)
+        view.pane?.serverCopied(text)
     }
 }

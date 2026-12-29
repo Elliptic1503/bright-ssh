@@ -12,8 +12,14 @@ struct MainView: View {
         } detail: {
             VStack(spacing: 0) {
                 if !model.deck.tabs.isEmpty { TabBar() }
+                if model.deck.broadcast.isOn { BroadcastBanner() }
                 if let tab = model.deck.tab, let dashboard = tab.dashboard {
                     DashboardView(stats: dashboard, serverID: tab.serverID).id(tab.id).navigationTitle(dashboard.name)
+                } else if let tab = model.deck.tab, let waiting = tab.waitingDashboard {
+                    WaitingPane(name: waiting.name, detail: "Dashboard", symbol: "gauge.with.dots.needle.bottom.50percent", action: "open it again") {
+                        model.deck.wake(dashboard: tab.id)
+                    }
+                    .navigationTitle(waiting.name)
                 } else if let tab = model.deck.tab {
                     TerminalArea(tab: tab).id(tab.id).navigationTitle(model.deck.pane?.name ?? "SSHine")
                 } else {
@@ -26,6 +32,8 @@ struct MainView: View {
         .onChange(of: model.selection) { if model.selection != nil { model.deck.selected = nil } }
         .sheet(item: $model.settingsRequest) { ServerSettingsSheet(server: $0) }
         .sheet(item: $model.connectAsRequest) { ConnectAsSheet(server: $0) }
+        .sheet(item: $model.snippetRequest) { SnippetSheet(snippet: $0.snippet) }
+        .sheet(item: Binding(get: { model.deck.sendRequest }, set: { model.deck.sendRequest = $0 })) { SendSheet(request: $0) }
         .sheet(isPresented: Binding(get: { model.passwordRequest != nil }, set: { if !$0 { model.passwordRequest = nil } })) {
             if let account = model.passwordRequest { PasswordSheet(account: account) }
         }

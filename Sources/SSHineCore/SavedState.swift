@@ -23,6 +23,10 @@ public struct SavedState: Codable, Equatable, Sendable {
     public var loginInterval: TimeInterval = 900
     /// Logins that were refused. Remembered, so that starting the app again isn't another try.
     public var loginStops: [LoginStop] = []
+    public var snippets: [Snippet] = []
+    public var session = SavedSession()
+    /// Whether reopened terminals connect by themselves instead of waiting for a click.
+    public var reconnects = false
 
     public struct LoginStop: Codable, Equatable, Sendable {
         public var target: SSHTarget, problem: LoginProblem
@@ -42,13 +46,11 @@ public struct SavedState: Codable, Equatable, Sendable {
         loginChecks = try values.decodeIfPresent(Set<Server.ID>.self, forKey: .loginChecks) ?? []
         loginInterval = max(300, try values.decodeIfPresent(TimeInterval.self, forKey: .loginInterval) ?? 900)
         loginStops = (try values.decodeIfPresent([Lenient<LoginStop>].self, forKey: .loginStops) ?? []).compactMap(\.value)
-        // Drop only the bad targets if the file was edited by hand.
+        // Drop only the bad entries if the file was edited by hand.
+        snippets = (try values.decodeIfPresent([Lenient<Snippet>].self, forKey: .snippets) ?? []).compactMap(\.value)
+        session = (try? values.decodeIfPresent(SavedSession.self, forKey: .session)) ?? SavedSession()
+        reconnects = try values.decodeIfPresent(Bool.self, forKey: .reconnects) ?? false
         added = (try values.decodeIfPresent([Lenient<SSHTarget>].self, forKey: .added) ?? []).compactMap(\.value)
-    }
-
-    private struct Lenient<Value: Decodable>: Decodable {
-        let value: Value?
-        init(from decoder: any Decoder) throws { value = try? Value(from: decoder) }
     }
 
     public mutating func move(_ server: Server.ID, toGroup group: Group.ID?) {
@@ -64,6 +66,12 @@ public struct SavedState: Codable, Equatable, Sendable {
     }
 
     public func group(of server: Server.ID) -> Group? { groups.first { $0.servers.contains(server) } }
+}
+
+/// Lets one bad entry in a list be dropped without losing the others.
+struct Lenient<Value: Decodable>: Decodable {
+    let value: Value?
+    init(from decoder: any Decoder) throws { value = try? Value(from: decoder) }
 }
 
 public struct StateStore: Sendable {

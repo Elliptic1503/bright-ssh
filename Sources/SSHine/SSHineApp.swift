@@ -27,7 +27,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Closing the window leaves open terminals running. Clicking the Dock icon brings them back.
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { model?.deck.connectedCount ?? 0 == 0 }
 
-    func applicationWillTerminate(_ notification: Notification) { model?.closeBackgroundConnections() }
+    func applicationWillTerminate(_ notification: Notification) {
+        model?.saveSession()
+        model?.closeBackgroundConnections()
+    }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         guard let model, model.state.confirmsClosing else { return .terminateNow }
@@ -75,9 +78,10 @@ struct TerminalCommands: Commands {
         CommandGroup(replacing: .saveItem) {
             Button(hasPane ? "Close Pane" : hasTab ? "Close Dashboard" : "Close Window") {
                 // Settings and other windows close as usual.
-                if let pane = deck.pane, NSApp.keyWindow === pane.view.window {
+                let isMain = NSApp.keyWindow?.identifier?.rawValue.hasPrefix("main") == true
+                if let pane = deck.pane, isMain {
                     deck.requestClose(.pane(pane.id))
-                } else if let tab = deck.tab, tab.dashboard != nil, NSApp.keyWindow?.identifier?.rawValue.hasPrefix("main") == true {
+                } else if let tab = deck.tab, tab.isDashboard, isMain {
                     deck.requestClose(.tab(tab.id))
                 } else {
                     NSApp.keyWindow?.performClose(nil)
@@ -99,7 +103,16 @@ struct TerminalCommands: Commands {
             Button("Split Down") { deck.split(.stacked) }.keyboardShortcut("d", modifiers: [.command, .shift]).disabled(!hasPane)
             Button(deck.pane?.stats == nil ? "Show Live Stats" : "Hide Live Stats") { deck.pane?.toggleStats() }
                 .keyboardShortcut("b", modifiers: [.command, .shift]).disabled(!hasPane)
-            Button("Reconnect") { deck.pane?.reconnect() }.keyboardShortcut("r", modifiers: [.command, .shift]).disabled(deck.pane?.hasEnded != true)
+            Button("Reconnect") { if let pane = deck.pane { pane.reconnect() } else if let id = deck.selected { deck.wake(dashboard: id) } }
+                .keyboardShortcut("r", modifiers: [.command, .shift]).disabled(deck.pane?.canReconnect != true && deck.tab?.waitingDashboard == nil)
+            Button("Reconnect All") { deck.reconnectAll() }.disabled(deck.waitingCount == 0)
+            Divider()
+            Toggle("Broadcast to All Terminals", isOn: Binding(get: { deck.broadcast.isOn }, set: { _ in deck.toggleBroadcast() }))
+                .keyboardShortcut("i", modifiers: [.command, .shift]).disabled(deck.panes.isEmpty)
+            // Always there, because a shortcut pressed while a menu gains or loses an item gets lost.
+            Toggle("Include This Terminal", isOn: Binding(get: { deck.pane.map { deck.broadcastRole(of: $0) } == .receiving }, set: { if let pane = deck.pane { deck.setLeftOut(!$0, pane) } }))
+                .keyboardShortcut("i", modifiers: [.command, .option]).disabled(!deck.broadcast.isOn || deck.pane?.isConnected != true)
+            Button("Snippets…") { model.showsSnippets = true }.keyboardShortcut("s", modifiers: [.command, .shift]).disabled(deck.tabs.isEmpty)
             Divider()
             Button("Bigger Text") { model.setFontSize(model.state.fontSize + 1) }.keyboardShortcut("+")
             Button("Smaller Text") { model.setFontSize(model.state.fontSize - 1) }.keyboardShortcut("-")
@@ -116,7 +129,7 @@ struct TerminalCommands: Commands {
             Button("Previous Tab") { deck.selectTab(offset: -1) }.keyboardShortcut("[", modifiers: [.command, .shift]).disabled(deck.tabs.isEmpty)
             Button("Next Tab") { deck.selectTab(offset: 1) }.keyboardShortcut("]", modifiers: [.command, .shift]).disabled(deck.tabs.isEmpty)
             ForEach(Array(deck.tabs.prefix(9).enumerated()), id: \.element.id) { index, tab in
-                Button("\(index + 1): \(deck.panes[tab.focused]?.name ?? tab.dashboard.map { "\($0.name) dashboard" } ?? "Tab")") { deck.selected = tab.id }
+                Button("\(index + 1): \(deck.panes[tab.focused]?.name ?? tab.dashboardName.map { "\($0) dashboard" } ?? "Tab")") { deck.selected = tab.id }
                     .keyboardShortcut(KeyEquivalent(Character(String(index + 1))))
             }
         }
@@ -124,7 +137,7 @@ struct TerminalCommands: Commands {
 
     /// The terminal has its own find bar, which works like the one in a text view.
     private func find(_ action: NSTextFinder.Action) {
-        guard let view = model.deck.pane?.view, view.window?.isKeyWindow == true else {
+        guard let pane = model.deck.pane, !pane.isWaiting, case let view = pane.view, view.window?.isKeyWindow == true else {
             model.searchFocusRequests += 1
             return
         }

@@ -43,6 +43,13 @@ public indirect enum PaneTree: Hashable, Codable, Sendable {
                       first: first.setting(fraction: new, of: split), second: second.setting(fraction: new, of: split))
     }
 
+    /// A saved fraction could be anything, even "not a number".
+    var withUsableFractions: PaneTree {
+        guard case .split(let id, let axis, let fraction, let first, let second) = self else { return self }
+        return .split(id: id, axis: axis, fraction: fraction.isFinite ? min(0.9, max(0.1, fraction)) : 0.5,
+                      first: first.withUsableFractions, second: second.withUsableFractions)
+    }
+
     public struct Divider: Hashable, Sendable, Identifiable {
         public let id: UUID
         public let axis: Axis

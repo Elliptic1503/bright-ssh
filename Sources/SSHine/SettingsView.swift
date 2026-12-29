@@ -32,6 +32,8 @@ struct SettingsView: View {
             Section("Terminal") {
                 Stepper("Text size: \(Int(model.state.fontSize))", value: Binding(get: { model.state.fontSize }, set: { model.setFontSize($0) }), in: 8...40)
                 Toggle("Ask before closing a connected terminal", isOn: Binding(get: { model.state.confirmsClosing }, set: { model.setConfirmsClosing($0) }))
+                Toggle("Reconnect reopened terminals without a click", isOn: Binding(get: { model.state.reconnects }, set: { model.setReconnects($0) }))
+                    .help("SSHine reopens your tabs when it starts. If a server refuses the login, its other terminals keep waiting.")
                 Toggle("Let servers copy text to the clipboard", isOn: Binding(get: { model.state.allowsClipboard }, set: { model.setAllowsClipboard($0) }))
                     .help("Lets tmux and vim on a server copy to this Mac. Servers can never read the clipboard.")
             }

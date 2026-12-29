@@ -29,10 +29,14 @@ final class AppModel {
     var connectAsRequest: Server?
     /// Set to a server whose keys should be compared as soon as its details appear.
     var compareRequest: Server.ID?
+    /// Set to show the sheet for a new snippet, or for changing one.
+    var snippetRequest: SnippetRequest?
+    var showsSnippets = false
     /// Goes up when a saved password changes, because views can't watch the Keychain.
     private(set) var passwordChanges = 0
 
     struct NewGroupRequest { var server: Server.ID? }
+    struct SnippetRequest: Identifiable { let id = UUID(); var snippet: Snippet? }
 
     let deck = TerminalDeck()
     let passwords: PasswordStore
@@ -53,6 +57,7 @@ final class AppModel {
     @ObservationIgnored private var loading: Task<Void, Never>?
     @ObservationIgnored private let pathMonitor = NWPathMonitor()
     @ObservationIgnored private var observers: [any NSObjectProtocol] = []
+    @ObservationIgnored private var savingSession: Task<Void, Never>?
 
     init(options: LaunchOptions = .current) {
         self.options = options
@@ -127,6 +132,8 @@ final class AppModel {
             }
         }
         pathMonitor.start(queue: DispatchQueue(label: "network-path"))
+        deck.restore(state.session)
+        if state.reconnects { deck.reconnectAll(except: Set(stopped.keys)) }
     }
 
     private func receive(_ new: [Endpoint: CheckReport]) {
@@ -137,6 +144,42 @@ final class AppModel {
         if !back.isEmpty {
             let targets = Set(checkedByLogin.filter { $0.resolved.map { back.contains($0.endpoint) } ?? false }.map(\.target))
             Task { [loginMonitor] in await loginMonitor?.checkSoon(targets) }
+        }
+    }
+
+    // MARK: Reopening tabs
+
+    /// Waits a moment, because dragging a divider changes the session many times a second.
+    func sessionChanged() {
+        savingSession?.cancel()
+        savingSession = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(500))
+            if !Task.isCancelled { self?.saveSession() }
+        }
+    }
+
+    func saveSession() {
+        savingSession?.cancel()
+        let session = deck.session
+        if session != state.session { change { $0.session = session } }
+    }
+
+    func setReconnects(_ reconnects: Bool) { change { $0.reconnects = reconnects } }
+
+    // MARK: Snippets
+
+    func save(_ snippet: Snippet) {
+        change { state in
+            if let index = state.snippets.firstIndex(where: { $0.id == snippet.id }) { state.snippets[index] = snippet } else { state.snippets.append(snippet) }
+        }
+    }
+
+    func deleteSnippet(_ id: Snippet.ID) { change { $0.snippets.removeAll { $0.id == id } } }
+
+    func moveSnippet(_ id: Snippet.ID, by offset: Int) {
+        change { state in
+            guard let index = state.snippets.firstIndex(where: { $0.id == id }), state.snippets.indices.contains(index + offset) else { return }
+            state.snippets.swapAt(index, index + offset)
         }
     }
 

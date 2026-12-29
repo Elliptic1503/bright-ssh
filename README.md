@@ -2,13 +2,16 @@
 
 A small native SSH manager for Apple silicon Macs. It lists the servers you already have in `~/.ssh`, shows which are online, opens them in tabs and splits, and leaves every connection to macOS's own `/usr/bin/ssh`, so your keys, agent, jump hosts and `Match` rules work as they do in Terminal.
 
-**Status: early development.** Milestone 3 of 6 is done. There's no release yet.
+**Status: early development.** Milestone 4 of 6 is done. There's no release yet.
 
 ## What works now
 
 - The server list comes from `known_hosts` and your ssh config, including `Include` files, and updates when they change.
 - Groups, search, hiding, and quick connect by typing `user@host:port`.
 - A built-in terminal with tabs and nested splits. If a login is refused, you can connect as someone else and keep that username if it works.
+- Broadcast: type into every open terminal at once, across all tabs. A banner counts them, each one that receives has a coloured border and a label, and you can leave any of them out.
+- Snippets: saved commands to insert or run in one terminal, or in all of them after you've seen the list of servers.
+- Your tabs and splits come back after a restart. Click a terminal to reconnect it, or have them all reconnect by themselves.
 - Settings per server: username, port, key, jump host, agent forwarding, compression and keep-alive. Plain `ssh` in Terminal follows them too, and one button undoes all of it.
 - Optional saved passwords, kept in your login keychain. Your keys are always tried first.
 - Online, offline, reboot needed or unknown for each server, with the evidence in a tooltip.
@@ -16,7 +19,7 @@ A small native SSH manager for Apple silicon Macs. It lists the servers you alre
 - A live dashboard for Linux servers: CPU, memory, load, network, disks, uptime and pending reboot. There's also a one-line version for above a terminal.
 - A host key viewer that shows fingerprints, compares them with the server, and warns if a key has changed.
 
-Next come broadcast, snippets and session restore, then key setup and a file browser.
+Next come key setup and a file browser.
 
 ## Good to know
 
@@ -24,6 +27,9 @@ Next come broadcast, snippets and session restore, then key setup and a file bro
 - **Undo** removes that line and moves `sshine.conf` to the Trash. It doesn't restore the backup, because other tools may have edited your config since.
 - **Your known hosts:** the app only removes stored keys, with `ssh-keygen -R`, after you confirm. New keys are accepted by you, in the terminal, as usual.
 - **Saved passwords** are sent only when ssh asks for that exact username and host, and once per connection. Jump hosts never get them. macOS may ask you to allow Keychain access again after you update or rebuild the app.
+- **Broadcast** skips terminals that haven't finished logging in, and what you type in one of those stays there, so a password never reaches another server. Pasting more than one line asks first. Broadcast is always off when the app starts.
+- **Snippets** are saved as plain text in the app's own settings, so don't put passwords in them.
+- **Reopened tabs** start new logins. What was on screen isn't saved, and programs only survive if they ran in tmux or screen. When several reconnect together with the same login, one goes first and the others wait until it's in, so a wrong password isn't sent several times.
 - **Servers can't read your clipboard.** Letting them copy to it, as tmux and vim do, is off until you allow it in Settings.
 - **Online checks** open a connection to the ssh port every 5 minutes and close it without logging in. fail2ban's `ddos` and `aggressive` modes count these, so checking more often can get your Mac banned.
 - **Login checks** log in every 15 minutes with your keys, or a saved password. If a server refuses, the app marks it in the list and stops trying it, even after a restart, until you press Try Again or change its username, key or password. They never accept a new or changed host key.

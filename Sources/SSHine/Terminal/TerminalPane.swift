@@ -6,9 +6,10 @@ import SwiftTerm
 /// One ssh process in one terminal. It shares its connection with nothing else.
 @Observable
 final class TerminalPane: Identifiable {
-    enum Phase: Equatable { case connecting, connected, ended(PaneEnding) }
+    /// A reopened terminal waits until someone wants it back.
+    enum Phase: Equatable { case waiting, connecting, connected, ended(PaneEnding) }
 
-    let id = UUID()
+    let id: UUID
     var serverID: Server.ID
     let name: String
     private(set) var target: SSHTarget
@@ -22,8 +23,10 @@ final class TerminalPane: Identifiable {
     /// Set while the strip with live numbers is shown above the terminal. It has a connection of its own.
     private(set) var stats: LiveStats?
 
-    @ObservationIgnored let view = PaneTerminalView()
+    /// Not made for a pane that's still waiting, which keeps opening the app quick.
+    @ObservationIgnored private(set) lazy var view = makeView()
     @ObservationIgnored private unowned let model: AppModel
+    @ObservationIgnored private var restoresStats = false
     @ObservationIgnored private var starting: Task<Void, Never>?
     @ObservationIgnored private var loginWatch: Task<Void, Never>?
     @ObservationIgnored private var process: pid_t = 0
@@ -33,35 +36,70 @@ final class TerminalPane: Identifiable {
     @ObservationIgnored private var endpoint: Endpoint?
 
     init(server: Server, model: AppModel) {
+        id = UUID()
         serverID = server.id
         name = server.displayName
         target = server.target
         user = server.resolved?.user ?? server.target.user ?? NSUserName()
         host = server.resolved?.promptHost ?? server.target.host
         self.model = model
-        view.processDelegate = self
-        view.font = PaneTerminalView.font(size: model.state.fontSize)
-        view.onClipboardWrite = { [weak self] in self?.serverCopied($0) }
         connect()
     }
 
+    /// Reopens a terminal from the last time, without connecting.
+    init(saved: SavedSession.Pane, model: AppModel) {
+        id = saved.id
+        serverID = saved.server
+        name = saved.name
+        target = saved.target
+        user = saved.target.user ?? ""
+        host = saved.target.host
+        phase = .waiting
+        restoresStats = saved.showsStats
+        self.model = model
+    }
+
+    private func makeView() -> PaneTerminalView {
+        let view = PaneTerminalView()
+        view.pane = self
+        view.font = PaneTerminalView.font(size: model.state.fontSize)
+        return view
+    }
+
     var isConnected: Bool { phase == .connected }
+    var isWaiting: Bool { phase == .waiting }
     var hasEnded: Bool { if case .ended = phase { true } else { false } }
+    var canReconnect: Bool { isWaiting || hasEnded }
+
+    /// Who logs in where. Before the first connection, that's what the server list knows.
+    var address: String {
+        guard isWaiting else { return "\(user)@\(host)" }
+        guard let resolved = model.server(serverID)?.resolved else { return target.display }
+        return "\(target.user ?? resolved.user)@\(resolved.promptHost)"
+    }
+
+    var saved: SavedSession.Pane {
+        .init(id: id, server: serverID, name: name, target: target, showsStats: stats != nil || (isWaiting && restoresStats))
+    }
 
     func toggleStats() {
         if let stats { model.release(stats); self.stats = nil } else { stats = model.retainStats(for: target, name: name) }
+        model.sessionChanged()
     }
 
     // MARK: Starting and stopping
 
     func reconnect(as newUser: String? = nil, keepUsername: Bool = false) {
-        guard hasEnded else { return }
+        guard canReconnect else { return }
         if newUser != nil, stats != nil { toggleStats() }
         if let newUser { target = (try? SSHTarget(host: target.host, user: newUser, port: target.port)) ?? target }
         usernameToKeep = keepUsername ? newUser : nil
-        view.prepareForReconnect()
+        if hasEnded { view.prepareForReconnect() }
+        if isWaiting, restoresStats { toggleStats() }
         connect()
-        view.window?.makeFirstResponder(view)
+        model.sessionChanged()
+        // One that was waiting isn't on screen yet, and gets the keyboard when it is.
+        if model.deck.isFocused(id) { view.window?.makeFirstResponder(view) }
     }
 
     private func connect() {
@@ -87,14 +125,14 @@ final class TerminalPane: Identifiable {
             environment["TERM"] = "xterm-256color"
             socket = model.newSocketPath()
             let contacts = model.contacts, endpoint = endpoint, socket = socket
-            view.setProcessOutputHandler {
+            view.ssh.setOutputHandler {
                 // Before the login, the output is ssh's own and says nothing about the server.
                 if let endpoint, SocketFolder.contains(socket) { contacts.note(endpoint) }
             }
-            view.startProcess(
-                executable: SSHPaths.ssh, args: PaneCommand.arguments(paths: model.options.paths, target: target, socket: socket),
-                environment: environment.map { "\($0)=\($1)" }, currentDirectory: NSHomeDirectory())
-            process = view.process.shellPid
+            view.syncSize()
+            view.ssh.start(SSHPaths.ssh, arguments: PaneCommand.arguments(paths: model.options.paths, target: target, socket: socket),
+                           environment: environment, folder: NSHomeDirectory())
+            process = view.ssh.id
             if let login, process > 0 { model.askpass?.expect(login, from: process) }
             watchForLogin()
         }
@@ -118,6 +156,7 @@ final class TerminalPane: Identifiable {
         if let endpoint { model.contacts.note(endpoint) }
         if let usernameToKeep { model.keepUsername(usernameToKeep, forServer: serverID) }
         usernameToKeep = nil
+        model.deck.didSettle(id, loggedIn: true)
     }
 
     /// Ends ssh. Only this pane is affected.
@@ -125,13 +164,14 @@ final class TerminalPane: Identifiable {
         if stats != nil { toggleStats() }
         starting?.cancel()
         loginWatch?.cancel()
-        view.processDelegate = nil
+        guard !isWaiting else { return }
+        view.pane = nil
         if process > 0 { model.askpass?.forget(process) }
-        view.terminate()
+        view.ssh.terminate()
         if !socket.isEmpty { unlink(socket) }
     }
 
-    private func didEnd(status: Int32?) {
+    func didEnd(status: Int32?) {
         loginWatch?.cancel()
         model.askpass?.forget(process)
         process = 0
@@ -141,23 +181,28 @@ final class TerminalPane: Identifiable {
         let ending = PaneEnding(status: status, loggedIn: loggedIn, lines: view.lastLines, user: user, host: host)
         if case .disconnected = ending, let endpoint { model.contacts.forget(endpoint) }
         phase = .ended(ending)
+        model.deck.didSettle(id, loggedIn: false)
         // Typing "exit" closes the pane. A session that ended by itself stays, so its last words can be read.
         if ending == .finished, view.hasInput { model.deck.close(pane: id) }
     }
 
-    private func serverCopied(_ text: String) {
+    func didFail(_ error: LocalProcessError) {
+        phase = .ended(.failed("ssh couldn't be started: \(error)"))
+        model.deck.didSettle(id, loggedIn: false)
+    }
+
+    func didSetTitle(_ title: String) { self.title = String(title.filter { !$0.isNewline }.prefix(200)) }
+
+    func serverCopied(_ text: String) {
         guard model.state.allowsClipboard else { askedForClipboard = true; return }
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(text, forType: .string)
     }
-}
 
-extension TerminalPane: LocalProcessTerminalViewDelegate {
-    func sizeChanged(source: LocalProcessTerminalView, newCols: Int, newRows: Int) {}
-    func hostCurrentDirectoryUpdate(source: TerminalView, directory: String?) {}
-    func setTerminalTitle(source: LocalProcessTerminalView, title: String) {
-        self.title = String(title.filter { !$0.isNewline }.prefix(200))
-    }
-    func processTerminated(source: TerminalView, exitCode: Int32?) { didEnd(status: exitCode) }
-    func processFailedToStart(source: TerminalView, error: LocalProcessError) { phase = .ended(.failed("ssh couldn't be started: \(error)")) }
+    // MARK: Broadcast
+
+    func didType(_ bytes: [UInt8]) { model.deck.didType(bytes, in: self) }
+
+    /// True if broadcast has taken care of it.
+    func broadcastPaste(_ text: String) -> Bool { model.deck.broadcastPaste(text, in: self) }
 }

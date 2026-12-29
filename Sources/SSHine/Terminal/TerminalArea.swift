@@ -54,23 +54,36 @@ struct PaneView: View {
     let isFocused: Bool
 
     var body: some View {
+        let isBroadcasting = model.deck.broadcast.isOn
         VStack(spacing: 0) {
-            if !isAlone { header }
-            if let stats = pane.stats { StatsStrip(stats: stats, pane: pane) }
-            PaneHost(pane: pane, model: model)
-            if pane.askedForClipboard { clipboardQuestion }
-            if case .ended(let ending) = pane.phase { EndedBar(pane: pane, ending: ending) }
+            if !isAlone || isBroadcasting { header }
+            if pane.isWaiting {
+                WaitingPane(name: pane.name, detail: pane.address, symbol: "terminal", action: "reconnect", offersAll: isFocused) {
+                    model.deck.didFocus(pane.id)
+                    pane.reconnect()
+                }
+            } else {
+                if let stats = pane.stats { StatsStrip(stats: stats, pane: pane) }
+                PaneHost(pane: pane, model: model).background(Color(nsColor: pane.view.nativeBackgroundColor))
+                if pane.askedForClipboard { clipboardQuestion }
+                if case .ended(let ending) = pane.phase { EndedBar(pane: pane, ending: ending) }
+            }
         }
-        .background(Color(nsColor: pane.view.nativeBackgroundColor))
         .clipped()
+        .overlay {
+            if isBroadcasting, model.deck.broadcastRole(of: pane) == .receiving {
+                Rectangle().strokeBorder(Color.broadcast, lineWidth: 3).allowsHitTesting(false)
+            }
+        }
     }
 
     private var header: some View {
         HStack(spacing: 6) {
             PhaseSymbol(phase: pane.phase)
             Text(pane.name).fontWeight(isFocused ? .semibold : .regular).lineLimit(1)
-            Text("\(pane.user)@\(pane.host)").foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+            Text(pane.address).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
             Spacer(minLength: 0)
+            if model.deck.broadcast.isOn { BroadcastBadge(pane: pane).fixedSize() }
             Button("Close Pane", systemImage: "xmark") { model.deck.requestClose(.pane(pane.id)) }
                 .labelStyle(.iconOnly).buttonStyle(.plain).foregroundStyle(.secondary).help("Close this pane (⌘W)")
         }
@@ -79,7 +92,7 @@ struct PaneView: View {
         .frame(height: 22)
         .background(isFocused ? AnyShapeStyle(.tint.opacity(0.18)) : AnyShapeStyle(.bar))
         .contentShape(.rect)
-        .onTapGesture { pane.view.window?.makeFirstResponder(pane.view) }
+        .onTapGesture { model.deck.didFocus(pane.id); model.deck.focusTerminal() }
     }
 
     private var clipboardQuestion: some View {
@@ -93,13 +106,44 @@ struct PaneView: View {
     }
 }
 
+/// Stands in for a reopened terminal or dashboard until it's wanted.
+struct WaitingPane: View {
+    @Environment(AppModel.self) private var model
+    let name: String, detail: String, symbol: String, action: String
+    /// Once per tab is enough.
+    var offersAll = true
+    let start: () -> Void
+
+    var body: some View {
+        let count = model.deck.waitingCount
+        Button(action: start) {
+            VStack(spacing: 8) {
+                Image(systemName: symbol).font(.largeTitle).foregroundStyle(.secondary)
+                Text(name).font(.title3.weight(.semibold))
+                Text(detail).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                Text("Click to \(action)").foregroundStyle(.tint).padding(.top, 4)
+            }
+            .padding()
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .background(Color(nsColor: .underPageBackgroundColor).opacity(0.5))
+        .overlay(alignment: .bottom) {
+            if offersAll, count > 1 { Button("Reconnect All \(count)") { model.deck.reconnectAll() }.controlSize(.small).padding(10) }
+        }
+    }
+}
+
 struct PhaseSymbol: View {
     let phase: TerminalPane.Phase
 
     var body: some View {
         switch phase {
+        case .waiting:
+            Image(systemName: "pause.circle").foregroundStyle(.secondary).accessibilityLabel("Waiting to reconnect")
         case .connecting:
-            Image(systemName: "ellipsis.circle").foregroundStyle(.secondary).symbolEffect(.variableColor.iterative).accessibilityLabel("Connecting")
+            Image(systemName: "ellipsis.circle").foregroundStyle(.secondary).accessibilityLabel("Connecting")
         case .connected:
             Image(systemName: "checkmark.circle.fill").foregroundStyle(.white, .green).accessibilityLabel("Connected")
         case .ended(.finished):
@@ -239,6 +283,15 @@ struct TabBar: View {
                 .help("Live numbers above this terminal (⇧⌘B)")
             }
             .labelStyle(.iconOnly).buttonStyle(.borderless).disabled(deck.pane == nil)
+            Button("Broadcast", systemImage: broadcastSymbol) { deck.toggleBroadcast() }
+                .foregroundStyle(deck.broadcast.isOn ? AnyShapeStyle(Color.broadcast) : AnyShapeStyle(.primary))
+                .help(deck.broadcast.isOn ? "Stop broadcasting (⇧⌘I)" : "Type into all terminals at once (⇧⌘I)")
+                .labelStyle(.iconOnly).buttonStyle(.borderless).disabled(deck.panes.isEmpty)
+            Button("Snippets", systemImage: "text.badge.plus") { model.showsSnippets = true }
+                .help("Saved commands (⇧⌘S)").labelStyle(.iconOnly).buttonStyle(.borderless)
+                .popover(isPresented: Binding(get: { model.showsSnippets }, set: { model.showsSnippets = $0 }), arrowEdge: .bottom) {
+                    SnippetsPanel().environment(model)
+                }
         }
         .padding(.horizontal, 10)
         .frame(height: 36)
@@ -260,14 +313,18 @@ private struct TabItem: View {
             HStack(spacing: 2) {
                 Button { deck.selected = tab.id } label: {
                     HStack(spacing: 6) {
-                        if let dashboard = tab.dashboard {
+                        if let name = tab.dashboardName {
                             Image(systemName: "gauge.with.dots.needle.bottom.50percent").accessibilityLabel("Dashboard")
-                            Text(dashboard.name).lineLimit(1)
+                                .foregroundStyle(tab.dashboard == nil ? .secondary : .primary)
+                            Text(name).lineLimit(1)
                         } else if let pane {
                             PhaseSymbol(phase: pane.phase)
                             Text(pane.name).lineLimit(1)
                         }
                         if panes.count > 1 { Text("\(panes.count)").font(.caption).foregroundStyle(.secondary).accessibilityLabel("\(panes.count) panes") }
+                        if deck.broadcast.isOn, panes.contains(where: { deck.broadcastRole(of: $0) == .receiving }) {
+                            Image(systemName: broadcastSymbol).foregroundStyle(Color.broadcast).accessibilityLabel("Receiving the broadcast")
+                        }
                     }
                 }
                 .buttonStyle(TabButtonStyle(isSelected: isSelected))
@@ -281,7 +338,7 @@ private struct TabItem: View {
                 }
             }
             .onHover { isHovering = $0 }
-            .help((pane.map { "\($0.user)@\($0.host)\($0.title.isEmpty ? "" : "\n\($0.title)")" } ?? "Dashboard") + (number < 10 ? "\n⌘\(number)" : ""))
+            .help((pane.map { "\($0.address)\($0.title.isEmpty ? "" : "\n\($0.title)")" } ?? "Dashboard") + (number < 10 ? "\n⌘\(number)" : ""))
             .contextMenu {
                 Button("Close Tab") { deck.requestClose(.tab(tab.id)) }
                 Button("Show Server Details") { model.showDetails(ofServer: serverID) }
