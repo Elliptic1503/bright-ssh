@@ -11,6 +11,10 @@ public struct Server: Identifiable, Hashable, Sendable {
     public let id: String
     public let name: String
     public var otherNames: [String]
+    /// What someone can type after "ssh" to get here. Saved settings go under these names.
+    public var configNames: [String] = []
+    /// What the app has set for this server, if anything.
+    public var settings: ServerSettings?
     public var target: SSHTarget
     public var resolved: ResolvedHost?
     public var origin: Origin
@@ -41,8 +45,24 @@ public struct CatalogSnapshot: Sendable {
     public var watchedFiles: [String] = []
     public var watchedFolders: [String] = []
     public var problems: [String] = []
+    public var sharedStatus = SharedConfig.Status.notSetUp
+    /// Settings saved in the app, whether or not ssh is using them at the moment.
+    public var appConfig = AppConfig()
     var entries: [KnownHostEntry] = []
     public init() {}
+
+    /// ssh can't tell two servers with the same name apart by port, so settings for one would reach
+    /// the other. Such a server needs a name of its own first.
+    public func needsOwnName(_ server: Server) -> Bool {
+        guard let name = server.configNames.first else { return true }
+        return servers.contains { $0.id != server.id && $0.configNames.contains(name) }
+    }
+
+    /// The names a server's settings should cover, leaving out any that lead somewhere else too.
+    public func settingNames(for server: Server) -> [String] {
+        let taken = Set(servers.filter { $0.id != server.id }.flatMap(\.configNames))
+        return server.configNames.filter { !taken.contains($0) }
+    }
 }
 
 /// Names in known_hosts that belong to one machine, with the lines they came from.
@@ -103,9 +123,11 @@ extension Array where Element: Hashable {
 public struct CatalogLoader: Sendable {
     let paths: SSHPaths
     let resolver: SSHResolver
+    let shared: SharedConfig
 
     public init(paths: SSHPaths, environment: [String: String]? = nil) {
         self.paths = paths
+        shared = SharedConfig(paths: paths, environment: environment)
         resolver = SSHResolver(paths: paths, environment: environment)
     }
 
@@ -117,19 +139,33 @@ public struct CatalogLoader: Sendable {
     /// The list without the hashed lines, which take longer to match.
     public func loadServers(added: [SSHTarget] = []) async -> CatalogSnapshot {
         var snapshot = CatalogSnapshot()
-        let scan = SSHConfigScanner(includeBase: paths.folder).scan(paths.config)
+        let scan = SSHConfigScanner(includeBase: paths.folder, ignoring: [shared.appFile]).scan(paths.config)
         let knownText = FileManager.default.contents(atPath: paths.knownHosts).map { String(decoding: $0, as: UTF8.self) }
         let entries = KnownHostsParser.parse(knownText ?? "", file: paths.knownHosts)
-        snapshot.watchedFiles = scan.files + [paths.knownHosts]
+        snapshot.watchedFiles = scan.files + [paths.knownHosts, shared.appFile]
         snapshot.watchedFolders = scan.folders
         snapshot.problems = scan.problems
 
-        let aliasTargets = scan.aliases.compactMap { alias in (try? SSHTarget(host: alias.name)).map { (alias, $0) } }
+        let clusters = KnownHostCluster.make(from: entries)
+
+        snapshot.sharedStatus = shared.status()
+        do { snapshot.appConfig = try shared.load() } catch { snapshot.problems.append(error.localizedDescription) }
+        let blocks = snapshot.sharedStatus == .notSetUp ? [] : snapshot.appConfig.blocks
+        // Most of the app's entries only add settings to a name that comes from somewhere else.
+        // The rest are names made up in the app, or ones that have since vanished everywhere else.
+        let elsewhere = Set(clusters.flatMap(\.names).map(\.host) + added.map { $0.host.lowercased() })
+        let aliases = scan.aliases + blocks.flatMap { block in
+            block.names.filter { name in
+                (block.settings.hostName != nil || !elsewhere.contains(name.lowercased())) && !scan.aliases.contains { $0.name == name }
+            }.map { HostAlias(name: $0, file: shared.appFile, line: 0) }
+        }
+
+        let aliasTargets = aliases.compactMap { alias in (try? SSHTarget(host: alias.name)).map { (alias, $0) } }
         let resolvedAliases = await mapConcurrently(aliasTargets.map(\.1), limit: 8) { await resolver.resolve($0) }
         var servers = Self.aliasRows(Array(zip(aliasTargets, resolvedAliases)).map { ($0.0.0, $0.0.1, $0.1) })
 
         var remaining: [KnownHostCluster] = []
-        for cluster in KnownHostCluster.make(from: entries) {
+        for cluster in clusters {
             let rows = servers.indices.filter { Self.cluster(cluster, belongsTo: servers[$0]) }
             if rows.isEmpty { remaining.append(cluster) }
             for row in rows {
@@ -154,22 +190,40 @@ public struct CatalogLoader: Sendable {
             let user = cluster.names.lazy.compactMap { users[$0] }.first
             return (try? SSHTarget(host: name.host, user: user, port: name.port == 22 ? nil : name.port)).map { (cluster, $0) }
         }
-        let others = await mapConcurrently(knownTargets.map(\.1) + extra, limit: 8) { target -> (SSHTarget, Result<ResolvedHost, ResolveError>) in
+        // Options on the command line beat the config, so leave out whatever the saved settings cover.
+        // A name known on two ports can't have settings, except through a name of its own.
+        let hostNames = (knownTargets.map(\.1) + extra).map(\.host)
+        func saved(_ target: SSHTarget) -> ServerSettings? {
+            guard hostNames.count(where: { $0 == target.host }) == 1 else { return nil }
+            return blocks.first { $0.names.contains(target.host) }?.settings
+        }
+        func trimmed(_ target: SSHTarget) -> SSHTarget {
+            guard let settings = saved(target) else { return target }
+            return (try? SSHTarget(host: target.host, user: settings.user == nil ? target.user : nil,
+                                   port: settings.port == nil ? target.port : nil)) ?? target
+        }
+        let withSettings = Dictionary((knownTargets.map(\.1) + extra).map { ($0, saved($0)) }, uniquingKeysWith: { first, _ in first })
+        let others = await mapConcurrently((knownTargets.map(\.1) + extra).map { ($0, trimmed($0), withSettings[$0]??.port != nil) }, limit: 8) {
+            original, target, hasOwnPort -> (SSHTarget, SSHTarget, Result<ResolvedHost, ResolveError>) in
             let result = await resolver.resolve(target)
             // A general "Port" setting in the config would send ssh to a different port than the known one.
-            if target.port == nil, case .success(let host) = result, host.port != 22,
+            if target.port == nil, !hasOwnPort, case .success(let host) = result, host.port != 22,
                let exact = try? SSHTarget(host: target.host, user: target.user, port: 22) {
-                return (exact, await resolver.resolve(exact))
+                return (original, exact, await resolver.resolve(exact))
             }
-            return (target, result)
+            return (original, target, result)
         }
-        for (index, (target, result)) in others.enumerated() {
+        for (index, (original, target, result)) in others.enumerated() {
             let cluster = index < knownTargets.count ? knownTargets[index].0 : nil
-            let token = cluster?.primary ?? HostToken(host: target.host, port: target.port ?? 22)
+            let token = cluster?.primary ?? HostToken(host: original.host, port: original.port ?? 22)
+            let settings = withSettings[original] ?? nil
+            // Once the port is a setting, the plain name is all it takes to connect.
+            let name = settings?.port == nil ? token.text : token.host
+            let names = cluster?.names.filter { $0.port == token.port }.map(\.host) ?? []
             servers.append(Server(
-                id: token.text, name: token.text,
-                otherNames: cluster?.names.map(\.text).filter { $0 != token.text } ?? [],
-                target: target, resolved: try? result.get(),
+                id: token.text, name: name,
+                otherNames: ((cluster?.names.map(\.text) ?? []) + [token.text]).removingDuplicates().filter { $0 != name },
+                configNames: ([target.host] + names).removingDuplicates(), settings: settings, target: target, resolved: try? result.get(),
                 origin: cluster == nil ? .added : .knownHosts, keys: [], problem: result.failureMessage
             ))
         }
@@ -178,6 +232,11 @@ public struct CatalogLoader: Sendable {
             let names = Self.lookupNames(servers[index])
             servers[index].keys = entries.filter { entry in names.contains { entry.matches($0) } }
             servers[index].otherNames = servers[index].otherNames.removingDuplicates()
+        }
+
+        for index in servers.indices where servers[index].settings == nil {
+            guard case .config = servers[index].origin else { continue }
+            servers[index].settings = blocks.first { !Set($0.names).isDisjoint(with: servers[index].configNames) }?.settings
         }
 
         // One mistake in the config breaks every host, so say it once rather than on every row.
@@ -221,12 +280,13 @@ public struct CatalogLoader: Sendable {
                     route: resolved.indirectRoute, keyName: resolved.knownHostsName)
                 if let row = rowFor[destination] {
                     rows[row].otherNames.append(alias.name)
+                    rows[row].configNames.append(alias.name)
                     continue
                 }
                 rowFor[destination] = rows.count
             }
             rows.append(Server(
-                id: alias.name, name: alias.name, otherNames: [], target: target, resolved: resolved,
+                id: alias.name, name: alias.name, otherNames: [], configNames: [alias.name], target: target, resolved: resolved,
                 origin: .config(file: alias.file, line: alias.line), keys: [], problem: result.failureMessage))
         }
         return rows

@@ -76,10 +76,14 @@ public struct SSHResolver: Sendable {
     }
 
     public func resolve(_ target: SSHTarget) async -> Result<ResolvedHost, ResolveError> {
+        await Self.resolve(target, options: paths.arguments, environment: environment)
+    }
+
+    static func resolve(_ target: SSHTarget, options: [String], environment: [String: String]?) async -> Result<ResolvedHost, ResolveError> {
         do {
             // -T only silences a warning about there being no terminal.
             let result = try await ToolRunner.run(
-                SSHPaths.ssh, paths.arguments + ["-T", "-G"] + target.arguments, environment: environment)
+                SSHPaths.ssh, options + ["-T", "-G"] + target.arguments, environment: environment)
             guard result.succeeded else {
                 let message = result.errors.split(whereSeparator: \.isNewline).first.map(String.init)
                 return .failure(ResolveError(message: result.timedOut

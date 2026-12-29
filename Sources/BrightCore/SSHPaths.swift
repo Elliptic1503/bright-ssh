@@ -20,6 +20,8 @@ public struct SSHPaths: Sendable, Hashable {
     public var knownHosts: String { folder + "/known_hosts" }
 
     /// Nothing for the real folder, so ssh behaves exactly as it does in Terminal.
+    /// ssh passes only -F on to the second ssh it starts for a jump host, so a test config with
+    /// a ProxyJump must also set UserKnownHostsFile itself, or that one reads the real file.
     public var arguments: [String] {
         guard isOverride else { return [] }
         return ["-F", FileManager.default.fileExists(atPath: config) ? config : "/dev/null",

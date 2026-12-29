@@ -21,11 +21,14 @@ public struct SSHConfigScanner {
     let home: String
     /// Where a relative Include is looked up. ssh always uses ~/.ssh for a user's config.
     let includeBase: String
+    /// Files to watch but not take names from.
+    var ignored: Set<String> = []
     private static let maximumDepth = 16
     private static let maximumSize = 4 << 20
 
-    public init(home: String = NSHomeDirectory(), includeBase: String) {
+    public init(home: String = NSHomeDirectory(), includeBase: String, ignoring ignored: Set<String> = []) {
         self.home = home
+        self.ignored = ignored
         self.includeBase = includeBase
     }
 
@@ -37,6 +40,7 @@ public struct SSHConfigScanner {
 
     private func read(_ path: String, depth: Int, conditions: [[String]], into scan: inout ConfigScan) {
         if !scan.files.contains(path) { scan.files.append(path) }
+        if ignored.contains(path) { return }
         guard depth <= Self.maximumDepth else {
             scan.problems.append("Too many nested Includes at \(path)")
             return

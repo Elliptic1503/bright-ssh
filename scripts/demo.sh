@@ -38,7 +38,9 @@ host() { printf 'Host %s\n  HostName %s\n  Port %s\n  User %s\n\n' "$1" "$2" "$3
   host attic 192.0.2.44 22 alice
   host printer-pi printer.invalid 22 pi
   printf 'Host inner-db\n  HostName 10.20.0.5\n  User postgres\n  ProxyJump lighthouse\n\n'
-  printf 'Host *.example.org\n  User alice\n'
+  printf 'Host *.example.org\n  User alice\n\n'
+  # Options don't reach the second ssh that a jump host needs, so the config repeats this one.
+  printf 'Host *\n  UserKnownHostsFile "%s"\n  GlobalKnownHostsFile /dev/null\n' "$demo/known_hosts"
 } > "$demo/config"
 {
   host staging 127.0.0.1 $((base + 4)) deploy

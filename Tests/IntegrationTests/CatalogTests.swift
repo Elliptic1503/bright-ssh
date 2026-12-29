@@ -51,6 +51,76 @@ private func key(_ name: String) -> String { "ssh-ed25519 " + Data("key-\(name)"
         #expect(servers["192.0.2.50"]?.resolved?.user == "pattern")
     }
 
+    /// Settings must reach plain ssh, leave every other server alone, and not turn one row into two.
+    @Test func savedSettingsReachPlainSsh() async throws {
+        let folder = try Folder(config: """
+        Host web www
+          HostName web.example.org
+          User bob
+        Host other
+          User carol
+        """, knownHosts: "[git.example.org]:2222 \(key("git"))\nplain.example.org,192.0.2.5 \(key("p"))\n")
+        let loader = CatalogLoader(paths: folder.paths), shared = SharedConfig(paths: folder.paths)
+        let before = await loader.load()
+        func plain(_ name: String) async throws -> String {
+            let result = try await ToolRunner.run(SSHPaths.ssh, ["-F", folder.paths.config, "-G", name])
+            let resolved = ResolvedHost(output: result.output)
+            return "\(resolved.user)@\(resolved.hostname):\(resolved.port)"
+        }
+        #expect(try await plain("www") == "bob@web.example.org:22")
+
+        var config = AppConfig()
+        for (id, settings) in [("web", ServerSettings(user: "alice")), ("[git.example.org]:2222", .init(user: "git", port: 2222)),
+                               ("plain.example.org", .init(user: "dave", identityFile: "~/.ssh/id_dave", proxyJump: "web"))] {
+            let server = try #require(before.servers.first { $0.id == id })
+            #expect(!before.needsOwnName(server))
+            config.set(settings, for: before.settingNames(for: server))
+        }
+        try await shared.save(config, change: shared.planSetUp(), edited: config.blocks.flatMap(\.names), servers: before.servers)
+        #expect(try await plain("web") == "alice@web.example.org:22")
+        #expect(try await plain("www") == "alice@web.example.org:22")
+        #expect(try await plain("other") == "carol@other:22")
+        #expect(try await plain("git.example.org") == "git@git.example.org:2222")
+        #expect(try await plain("192.0.2.5") == "dave@192.0.2.5:22")
+
+        let after = await loader.load()
+        #expect(after.sharedStatus == .active)
+        #expect(Set(after.servers.map(\.id)) == Set(before.servers.map(\.id)))
+        let git = try #require(after.servers.first { $0.id == "[git.example.org]:2222" })
+        #expect(git.target.port == nil && git.resolved?.port == 2222 && git.keys.count == 1 && git.settings?.user == "git")
+        guard case .config(let file, 2) = after.servers.first(where: { $0.id == "web" })?.origin else { Issue.record("wrong origin"); return }
+        #expect(file == folder.paths.config, "a server still belongs to the file it came from")
+        #expect(await shared.inherited(for: try SSHTarget(host: "web"))?.user == "bob")
+
+        try shared.undo(shared.planUndo())
+        #expect(try await plain("web") == "bob@web.example.org:22")
+    }
+
+    @Test func aNameKnownOnTwoPortsNeedsAnAlias() async throws {
+        let folder = try Folder(knownHosts: "git.example.org \(key("a"))\n[git.example.org]:2222 \(key("b"))\n")
+        let loader = CatalogLoader(paths: folder.paths), shared = SharedConfig(paths: folder.paths)
+        let before = await loader.load()
+        #expect(before.servers.count == 2 && before.servers.allSatisfy(before.needsOwnName))
+        let config = AppConfig(blocks: [.init(names: ["forge"], settings: .init(hostName: "git.example.org", user: "git", port: 2222))])
+        try await shared.save(config, change: shared.planSetUp(), edited: ["forge"], servers: before.servers)
+        let after = await loader.load()
+        #expect(Set(after.servers.map(\.id)) == ["git.example.org", "forge"])
+        #expect(after.servers.first { $0.id == "forge" }?.keys.count == 1)
+        #expect(after.servers.first { $0.id == "git.example.org" }?.resolved?.port == 22)
+        #expect(after.servers.allSatisfy { !after.needsOwnName($0) })
+    }
+
+    @Test func quickConnectOptionsGiveWayToSavedSettings() async throws {
+        let folder = try Folder(), added = [try SSHTarget(host: "new.example.org", user: "carol", port: 2200)]
+        let loader = CatalogLoader(paths: folder.paths), shared = SharedConfig(paths: folder.paths)
+        let before = await loader.load(added: added)
+        let config = AppConfig(blocks: [.init(names: ["new.example.org"], settings: .init(user: "dave", port: 2201))])
+        try await shared.save(config, change: shared.planSetUp(), edited: ["new.example.org"], servers: before.servers)
+        let after = await loader.load(added: added)
+        #expect(after.servers.map(\.id) == before.servers.map(\.id))
+        #expect(after.servers.first?.resolved?.user == "dave" && after.servers.first?.resolved?.port == 2201)
+    }
+
     @Test func generalPortSettingDoesNotMoveAKnownServer() async throws {
         let folder = try Folder(config: "Host *\n  Port 2200", knownHosts: "plain.example.org \(key("p"))")
         let server = try #require(await CatalogLoader(paths: folder.paths).load().servers.first)

@@ -1,0 +1,147 @@
+import Foundation
+import Testing
+@testable import BrightCore
+
+/// Real logins to Debian, Ubuntu and Rocky. Only runs through scripts/test-containers.sh.
+private let containerFolder = ProcessInfo.processInfo.environment["BRIGHT_SSH_CONTAINERS"]
+
+struct Container: Sendable, CustomTestStringConvertible {
+    let system: String, port: Int, pamPort: Int, hostKey: String
+    var testDescription: String { system }
+
+    static let all: [Container] = {
+        guard let containerFolder, let text = try? String(contentsOfFile: containerFolder + "/servers", encoding: .utf8) else { return [] }
+        return text.split(separator: "\n").map { line in
+            let parts = line.split(separator: " ").map(String.init)
+            return Container(system: parts[0], port: Int(parts[1])!, pamPort: Int(parts[2])!, hostKey: parts[3...].joined(separator: " "))
+        }
+    }()
+}
+
+@Suite(.enabled(if: containerFolder != nil)) struct ContainerTests {
+    private let folder = containerFolder ?? ""
+    private var password: String { (try? String(contentsOfFile: folder + "/password", encoding: .utf8)) ?? "" }
+
+    /// Starts ssh exactly as a terminal pane does.
+    private final class Pane {
+        let process: PTYProcess
+        let box: AskpassServerBox
+        let socket: String
+        let config: String
+        var isLoggedIn: Bool { FileManager.default.fileExists(atPath: socket) }
+
+        init(_ settings: String, name: String = "box", known: [String], saved: String?) async throws {
+            config = NSTemporaryDirectory() + "bssh-box-" + UUID().uuidString.prefix(8)
+            try FileManager.default.createDirectory(atPath: config, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+            let paths = SSHPaths.override(config)
+            // Repeated in the config because options don't reach the second ssh that a jump host needs.
+            let isolation = "\nHost *\n  UserKnownHostsFile \"\(paths.knownHosts)\"\n  GlobalKnownHostsFile /dev/null\n"
+            try Data((settings + isolation).utf8).write(to: URL(fileURLWithPath: paths.config))
+            try Data((known.joined(separator: "\n") + "\n").utf8).write(to: URL(fileURLWithPath: paths.knownHosts))
+            socket = try SocketFolder.prepare() + "/\(getpid())-p\(UUID().uuidString.prefix(6))"
+            box = try makeAskpassServer()
+            let target = try SSHTarget(host: name)
+            let resolved = try await SSHResolver(paths: paths).resolve(target).get()
+            process = try PTYProcess(SSHPaths.ssh, PaneCommand.arguments(paths: paths, target: target, socket: socket),
+                                     environment: saved == nil ? [:] : box.server.environment)
+            if let saved { box.expect(user: resolved.user, host: resolved.promptHost, password: saved, from: process.pid) }
+        }
+
+        func waitForLogin() async -> Bool {
+            for _ in 0..<400 { if isLoggedIn { return true }; try? await Task.sleep(for: .milliseconds(20)) }
+            return false
+        }
+
+        deinit { process.stop(); try? FileManager.default.removeItem(atPath: config); unlink(socket) }
+    }
+
+    private func settings(port: Int, _ extra: String = "") -> String {
+        "Host box\n  HostName 127.0.0.1\n  Port \(port)\n  User alice\n  IdentityAgent none\n  IdentityFile none\n\(extra)"
+    }
+    private func known(_ container: Container) -> [String] {
+        [container.port, container.pamPort].map { "[127.0.0.1]:\($0) \(container.hostKey)" }
+    }
+
+    @Test(arguments: Container.all, [false, true]) func savedPasswordLogsIn(container: Container, pam: Bool) async throws {
+        let pane = try await Pane(settings(port: pam ? container.pamPort : container.port), known: known(container), saved: password)
+        #expect(await pane.waitForLogin())
+        pane.process.type("echo in-$((40+2)) on $(hostname)\n")
+        #expect(await pane.process.waitFor("in-42 on \(container.system)"))
+        #expect(!pane.process.output.contains(password))
+        pane.process.type("exit\n")
+        #expect(await pane.process.exitStatus() == 0)
+        #expect(!pane.isLoggedIn, "ssh removes its socket when it ends")
+    }
+
+    @Test(arguments: Container.all) func wrongPasswordIsSentOnceThenAsks(container: Container) async throws {
+        let pane = try await Pane(settings(port: container.port), known: known(container), saved: "not-it")
+        #expect(await pane.process.waitFor("Permission denied, please try again."))
+        #expect(await pane.process.waitFor("alice@127.0.0.1's password: "))
+        #expect(!pane.isLoggedIn && pane.box.lookups == 1)
+        pane.process.type(password + "\n")
+        #expect(await pane.waitForLogin())
+        #expect(!pane.process.output.contains(password))
+    }
+
+    @Test(arguments: Container.all) func withoutASavedPasswordSshAsksAsUsual(container: Container) async throws {
+        let pane = try await Pane(settings(port: container.port), known: known(container), saved: nil)
+        #expect(await pane.process.waitFor("alice@127.0.0.1's password: "))
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(!pane.isLoggedIn, "waiting for a password isn't being logged in")
+        pane.process.type(password + "\n")
+        #expect(await pane.waitForLogin())
+    }
+
+    @Test(arguments: Container.all) func keysComeFirst(container: Container) async throws {
+        let pane = try await Pane("IdentityFile \"\(folder)/key\"\nIdentitiesOnly yes\n" + settings(port: container.port).replacingOccurrences(of: "  IdentityFile none\n", with: ""),
+                                  known: known(container), saved: password)
+        #expect(await pane.waitForLogin())
+        #expect(pane.box.lookups == 0, "a key that works means the password stays in the Keychain")
+    }
+
+    /// The jump host also takes this password, so only our checks keep it from being sent there.
+    @Test func theJumpHostNeverGetsThePassword() async throws {
+        let jump = Container.all[0], end = Container.all[1]
+        let text = """
+        Host box
+          HostName \(end.system)
+          User alice
+          ProxyJump jump
+        Host jump
+          HostName 127.0.0.1
+          Port \(jump.port)
+          User alice
+        Host *
+          IdentityAgent none
+          IdentityFile none
+        """
+        let pane = try await Pane(text, known: known(jump) + ["\(end.system) \(end.hostKey)"], saved: password)
+        #expect(await pane.process.waitFor("alice@127.0.0.1's password: "))
+        #expect(pane.box.lookups == 0)
+        pane.process.type(password + "\n")
+        #expect(await pane.waitForLogin(), "the server behind it does get its own password")
+        #expect(pane.box.lookups == 1)
+        pane.process.type("echo on $(hostname).\n")
+        #expect(await pane.process.waitFor("on \(end.system)."))
+    }
+
+    @Test func aRefusedUsernameIsRecognised() async throws {
+        let container = Container.all[0]
+        let text = settings(port: container.port, "  NumberOfPasswordPrompts 1\n").replacingOccurrences(of: "User alice", with: "User mallory")
+        let pane = try await Pane(text, known: known(container), saved: "x")
+        #expect(await pane.process.exitStatus() == 255)
+        let lines = pane.process.output.components(separatedBy: .newlines)
+        #expect(PaneEnding(status: 255, loggedIn: false, lines: lines, user: "mallory", host: "127.0.0.1") == .loginRefused(user: "mallory"))
+    }
+
+    @Test func anUnknownHostKeyIsAlwaysAsked() async throws {
+        let container = Container.all[0]
+        let pane = try await Pane(settings(port: container.port), known: [], saved: password)
+        #expect(await pane.process.waitFor("(yes/no/[fingerprint])? "))
+        #expect(pane.box.lookups == 0)
+        pane.process.type("no\n")
+        #expect(await pane.process.exitStatus() == 255)
+        let lines = pane.process.output.components(separatedBy: .newlines)
+        #expect(PaneEnding(status: 255, loggedIn: false, lines: lines, user: "alice", host: "127.0.0.1") == .hostKeyNotAccepted)
+    }
+}

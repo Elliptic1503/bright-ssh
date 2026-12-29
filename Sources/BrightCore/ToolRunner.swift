@@ -28,6 +28,8 @@ public enum ToolRunner {
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
                 DispatchQueue.global(qos: .userInitiated).async {
+                    let exited = DispatchSemaphore(value: 0)
+                    process.terminationHandler = { _ in exited.signal() }
                     do { try process.run() } catch { return continuation.resume(throwing: error) }
                     let timer = DispatchSource.makeTimerSource(queue: .global())
                     timer.schedule(deadline: .now() + timeout)
@@ -35,17 +37,19 @@ public enum ToolRunner {
                     timer.resume()
 
                     // Read both pipes at once: a full pipe would block the tool.
-                    let group = DispatchGroup(), errorData = DataBox()
-                    DispatchQueue.global(qos: .userInitiated).async(group: group) {
-                        errorData.value = errors.fileHandleForReading.readDataToEndOfFile()
+                    let group = DispatchGroup(), outputData = DataBox(), errorData = DataBox(), finished = Flag()
+                    for (pipe, data) in [(output, outputData), (errors, errorData)] {
+                        DispatchQueue.global(qos: .userInitiated).async(group: group) {
+                            data.value = read(pipe.fileHandleForReading.fileDescriptor, until: finished)
+                        }
                     }
-                    let outputData = output.fileHandleForReading.readDataToEndOfFile()
+                    exited.wait()
+                    finished.set()
                     group.wait()
-                    process.waitUntilExit()
                     timer.cancel()
                     continuation.resume(returning: ToolResult(
                         status: process.terminationStatus,
-                        output: String(decoding: outputData, as: UTF8.self),
+                        output: String(decoding: outputData.value, as: UTF8.self),
                         errors: String(decoding: errorData.value, as: UTF8.self),
                         timedOut: box.timedOut
                     ))
@@ -56,7 +60,31 @@ public enum ToolRunner {
         }
     }
 
+    /// Reads to the end, or until the tool has exited and nothing more is waiting. A program the tool
+    /// left in the background, such as an ssh-agent, may hold the pipe open for ever.
+    private static func read(_ descriptor: Int32, until finished: Flag) -> Data {
+        var data = Data(), buffer = [UInt8](repeating: 0, count: 65536)
+        while true {
+            var state = pollfd(fd: descriptor, events: Int16(POLLIN), revents: 0)
+            let isLast = finished.isSet
+            let ready = poll(&state, 1, isLast ? 0 : 50)
+            if ready < 0, errno == EINTR { continue }
+            if ready == 0 { if isLast { return data } else { continue } }
+            let count = Darwin.read(descriptor, &buffer, buffer.count)
+            if count < 0, errno == EINTR { continue }
+            guard ready > 0, count > 0 else { return data }
+            data.append(contentsOf: buffer[..<count])
+        }
+    }
+
     private final class DataBox: @unchecked Sendable { var value = Data() }
+
+    private final class Flag: @unchecked Sendable {
+        private let lock = NSLock()
+        private var value = false
+        var isSet: Bool { lock.withLock { value } }
+        func set() { lock.withLock { value = true } }
+    }
 
     private final class Handle: @unchecked Sendable {
         private let lock = NSLock()
@@ -69,6 +97,10 @@ public enum ToolRunner {
                 guard process.isRunning else { return }
                 if timedOut { didTimeOut = true }
                 process.terminate()
+                // An interactive shell ignores the polite request.
+                DispatchQueue.global().asyncAfter(deadline: .now() + 1) { [process] in
+                    if process.isRunning { kill(process.processIdentifier, SIGKILL) }
+                }
             }
         }
     }

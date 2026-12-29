@@ -15,7 +15,7 @@ Native SSH manager for Apple silicon Macs. Swift 6, SwiftUI, AppKit where SwiftU
 ## Rules
 - Every connection goes through `/usr/bin/ssh`. No SSH libraries.
 - SwiftTerm, pinned to an exact version, is the only direct dependency allowed. Ask before adding another.
-- Never read, change or connect with the real `~/.ssh` in development. ssh ignores `$HOME`, so pass `-F` and `UserKnownHostsFile`, and run the app with `--ssh-dir`.
+- Never read, change or connect with the real `~/.ssh` in development. ssh ignores `$HOME`, so pass `-F` and `UserKnownHostsFile`, and run the app with `--ssh-dir`. A config with a `ProxyJump` must set `UserKnownHostsFile` itself: ssh doesn't pass options on to the jump host's ssh.
 - Treat hostnames, settings and server output as untrusted. Build argument lists, never shell strings. Check names with `InputCheck`, and put `--` before the host.
 - Never accept or replace a host key automatically.
 - Secrets never go in arguments, environment variables, temporary files or logs.
