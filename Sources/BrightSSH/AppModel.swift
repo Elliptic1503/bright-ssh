@@ -89,7 +89,7 @@ final class AppModel {
 
     var sections: [Section] {
         let matching = snapshot.servers.filter { $0.matches(search: search) }
-            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+            .sorted { $0.displayName.localizedStandardCompare($1.displayName) == .orderedAscending }
         let visible = matching.filter { !state.hidden.contains($0.id) }
         var sections = state.groups.map { group in
             Section(kind: .group(group.id), title: group.name, servers: visible.filter { group.servers.contains($0.id) })

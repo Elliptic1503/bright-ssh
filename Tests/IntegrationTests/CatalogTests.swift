@@ -126,6 +126,16 @@ private func key(_ name: String) -> String { "ssh-ed25519 " + Data("key-\(name)"
         #expect(!server.read("sshd.log").contains("Accepted"), "checking a key never logs in")
     }
 
+    @Test func backupKeepsEveryKeyWhenAServerHasSeveralNames() async throws {
+        let text = "web.example.org \(key("web"))\n192.0.2.9 \(key("web"))\nother.example.org \(key("other"))\n"
+        let folder = try CatalogTests.Folder(knownHosts: text)
+        let server = try #require(await CatalogLoader(paths: folder.paths).load().servers.first { $0.name == "web.example.org" })
+        #expect(server.keys.count == 2)
+        try await HostKeyTool(paths: folder.paths).removeKeys(of: server)
+        #expect(try String(contentsOfFile: folder.paths.knownHosts, encoding: .utf8) == "other.example.org \(key("other"))\n")
+        #expect(try String(contentsOfFile: folder.paths.knownHosts + ".old", encoding: .utf8) == text)
+    }
+
     @Test func removesOnlyTheNamedServer() async throws {
         let folder = try CatalogTests.Folder(knownHosts: "a.example.org \(key("a"))\n[a.example.org]:2222 \(key("a2"))\nb.example.org \(key("b"))\n")
         let tool = HostKeyTool(paths: folder.paths)

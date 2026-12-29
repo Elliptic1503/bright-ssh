@@ -46,12 +46,16 @@ extension ServerStatus {
 struct StatusBadge: View {
     let status: ServerStatus
     var size: CGFloat = 13
+    /// Increased on a selected row, where the accent colour is behind the symbol.
+    @Environment(\.backgroundProminence) private var prominence
 
     var body: some View {
+        let isSelected = prominence == .increased
         Image(systemName: status.state.symbol)
-            .symbolRenderingMode(.hierarchical)
+            // On a selected row macOS turns palette colours white, so use a white shape with the mark cut out.
+            .symbolRenderingMode(isSelected ? .monochrome : .palette)
             .font(.system(size: size, weight: .semibold))
-            .foregroundStyle(status.state.colour)
+            .foregroundStyle(isSelected || status.state != .unknown ? .white : .secondary, status.state.colour)
             .contentTransition(.symbolEffect(.replace))
             .help(status.explanation)
             .accessibilityLabel(status.state.title)

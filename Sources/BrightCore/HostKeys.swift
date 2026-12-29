@@ -57,12 +57,19 @@ public struct HostKeyTool: Sendable {
 
     /// Removes the stored keys for every name this server is known by.
     public func removeKeys(of server: Server) async throws {
-        var removed = false, lastError: (any Error)?
+        let original = FileManager.default.contents(atPath: paths.knownHosts)
+        var removed = 0, lastError: (any Error)?
         for name in CatalogLoader.lookupNames(server) {
             // Several names can share one line, so a later name may already be gone.
-            do { try await removeKeys(for: name, in: paths.knownHosts); removed = true } catch { lastError = error }
+            do { try await removeKeys(for: name, in: paths.knownHosts); removed += 1 } catch { lastError = error }
         }
-        if !removed, let lastError { throw lastError }
+        if removed == 0, let lastError { throw lastError }
+        // ssh-keygen backs up before each name, so after several the backup would already lack some keys.
+        if removed > 1, let original {
+            let backup = URL(fileURLWithPath: paths.knownHosts + ".old")
+            try original.write(to: backup, options: .atomic)
+            try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: backup.path)
+        }
     }
 
     /// Asks a server for its current key without logging in or changing known_hosts.
