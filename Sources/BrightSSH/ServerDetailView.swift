@@ -11,6 +11,7 @@ struct ServerDetailView: View {
             VStack(alignment: .leading, spacing: 20) {
                 header(status)
                 Card("Connection", symbol: "point.3.connected.trianglepath.dotted") { connection }
+                if let resolved = server.resolved { passwordCard(PasswordAccount(resolved)) }
                 HostKeysCard(server: server)
             }
             .padding(24)
@@ -33,6 +34,7 @@ struct ServerDetailView: View {
                 if model.isChecking(server) { Text("Checking now…").font(.caption).foregroundStyle(.secondary) }
             }
             Spacer()
+            Button("Settings…", systemImage: "slider.horizontal.3") { model.settingsRequest = server }.controlSize(.large)
             Button("Connect", systemImage: "terminal") { model.connect(to: server) }
                 .buttonStyle(.glassProminent)
                 .controlSize(.large)
@@ -49,10 +51,25 @@ struct ServerDetailView: View {
                 // The host and port are already shown above.
                 let names = server.otherNames.map(Server.displayName).filter { ![resolved.hostname, resolved.endpoint.description].contains($0) }
                 if !names.isEmpty { row("Also known as", names.joined(separator: ", ")) }
+                if let set = server.settings.map(Self.summary), !set.isEmpty { row("Set here", set) }
                 row("Source", source)
             }
         } else {
             Text(server.problem ?? "Reading the ssh settings…").foregroundStyle(.secondary)
+        }
+    }
+
+    private func passwordCard(_ account: PasswordAccount) -> some View {
+        Card("Password", symbol: "lock") {
+            let isSaved = model.hasPassword(for: account)
+            HStack(alignment: .firstTextBaseline) {
+                Text(isSaved ? "A password for \(account.description) is saved in your Keychain. Your keys are still tried first."
+                    : "None saved for \(account.description). If your keys don't work, ssh asks in the terminal.")
+                    .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Spacer()
+                if isSaved { Button("Remove", role: .destructive) { model.removePassword(for: account) } }
+                Button(isSaved ? "Change…" : "Save Password…") { model.passwordRequest = account }
+            }
         }
     }
 
@@ -63,8 +80,17 @@ struct ServerDetailView: View {
         }
     }
 
+    /// Which values come from the app rather than from the rest of the ssh config.
+    private static func summary(_ settings: ServerSettings) -> String {
+        [settings.user.map { _ in "username" }, settings.port.map { _ in "port" }, settings.identityFile.map { "key \($0)" },
+         settings.proxyJump.map { _ in "jump host" }, settings.forwardAgent.map { _ in "agent forwarding" },
+         settings.compression.map { _ in "compression" }, settings.keepAlive.map { _ in "keep-alive" }]
+            .compactMap { $0 }.joined(separator: ", ")
+    }
+
     private var source: String {
         switch server.origin {
+        case .config(_, 0): "Named in Bright SSH"
         case .config(let file, let line): "\((file as NSString).abbreviatingWithTildeInPath), line \(line)"
         case .knownHosts: "known_hosts"
         case .added: "Added with Quick Connect"

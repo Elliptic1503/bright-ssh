@@ -33,7 +33,8 @@ public enum HostKeyComparison: Hashable, Sendable {
 
 public struct HostKeyTool: Sendable {
     let paths: SSHPaths
-    public init(paths: SSHPaths) { self.paths = paths }
+    let environment: [String: String]?
+    public init(paths: SSHPaths, environment: [String: String]? = nil) { self.paths = paths; self.environment = environment }
 
     /// Line numbers that ssh-keygen says match a name, including hashed lines.
     public func lines(matching name: String, in file: String) async -> Set<Int> {
@@ -91,7 +92,7 @@ public struct HostKeyTool: Sendable {
             "-o", "PreferredAuthentications=none", "-o", "PubkeyAuthentication=no", "-o", "BatchMode=yes",
             "-o", "ControlMaster=no", "-o", "ControlPath=none", "-o", "ClearAllForwardings=yes",
             "-o", "PermitLocalCommand=no", "-o", "RemoteCommand=none", "-o", "ConnectTimeout=10",
-        ] + server.target.arguments + ["exit"], timeout: 25)
+        ] + server.target.arguments + ["exit"], environment: environment, timeout: 25)
 
         let offered = FileManager.default.contents(atPath: file).map { String(decoding: $0, as: UTF8.self) } ?? ""
         if let entry = KnownHostsParser.parse(offered, file: file).first {

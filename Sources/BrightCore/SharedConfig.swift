@@ -23,8 +23,9 @@ public struct SharedConfig: Sendable {
     public enum Status: Hashable, Sendable {
         case notSetUp
         case active
-        /// Something above the line can win over the app's settings.
-        case notFirst(line: Int, above: String)
+        /// Something above the line can win over the app's settings. With a block, it's worse: the line
+        /// has ended up inside a Host or Match block, and ssh skips it for every server that doesn't match.
+        case notFirst(line: Int, above: String, block: String?)
     }
 
     public func status() -> Status {
@@ -33,12 +34,18 @@ public struct SharedConfig: Sendable {
     }
 
     func status(of data: Data) -> Status {
-        var above: String?
+        var above: String?, block: String?
         for (index, line) in Self.lines(of: data).enumerated() {
             guard let text = String(data: line, encoding: .utf8),
-                  SSHConfigScanner.tokenise(Substring(text.trimmingCharacters(in: .newlines))) != nil else { continue }
-            if isInclude(line) { return above.map { .notFirst(line: index + 1, above: $0) } ?? .active }
-            if above == nil { above = text.trimmingCharacters(in: .whitespacesAndNewlines) }
+                  let (keyword, arguments) = SSHConfigScanner.tokenise(Substring(text.trimmingCharacters(in: .newlines))) else { continue }
+            if isInclude(line) { return above.map { .notFirst(line: index + 1, above: $0, block: block) } ?? .active }
+            let shown = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            if above == nil { above = shown }
+            switch keyword {
+            case "host": block = arguments == ["*"] ? nil : shown
+            case "match": block = arguments.map { $0.lowercased() } == ["all"] ? nil : shown
+            default: break
+            }
         }
         return .notSetUp
     }
@@ -72,7 +79,7 @@ public struct SharedConfig: Sendable {
         public let file: String
         public let added: String?
         public let removed: [String]
-        /// What follows the new line, to show where it goes.
+        /// What follows the new line, or the removed one in an undo, to show where it is.
         public let context: [String]
         public let backup: String?
         let before: Data?
@@ -106,7 +113,7 @@ public struct SharedConfig: Sendable {
         let after = others.reduce(Data(), +)
         let made = (try? load().createdMainConfig) ?? false
         return Change(kind: .undo, file: paths.config, added: nil, removed: lines.filter(isInclude).map(Self.text),
-                      context: others.prefix(4).map(Self.text), backup: nil, before: before,
+                      context: lines.drop { !isInclude($0) }.filter { !isInclude($0) }.prefix(4).map(Self.text), backup: nil, before: before,
                       after: made && after.isEmpty ? nil : after)
     }
 

@@ -47,6 +47,11 @@ struct HostKeysCard: View {
         }
         // A result only makes sense for the keys it was compared with.
         .onChange(of: server.keys) { comparison = nil }
+        .onChange(of: model.compareRequest, initial: true) {
+            guard model.compareRequest == server.id else { return }
+            model.compareRequest = nil
+            compare()
+        }
     }
 
     private var otherKeyFiles: String? {
@@ -61,7 +66,7 @@ struct HostKeysCard: View {
         Task {
             defer { isComparing = false }
             do {
-                let offered = try await HostKeyTool(paths: model.options.paths).currentKey(of: server)
+                let offered = try await model.hostKeyTool.currentKey(of: server)
                 comparison = .success(.compare(stored: server.keys, offered: offered))
             } catch {
                 comparison = .failure(ResolveError(message: error.localizedDescription))
@@ -71,7 +76,7 @@ struct HostKeysCard: View {
 
     private func remove() {
         Task {
-            do { try await HostKeyTool(paths: model.options.paths).removeKeys(of: server) } catch { model.errorMessage = error.localizedDescription }
+            do { try await model.hostKeyTool.removeKeys(of: server) } catch { model.errorMessage = error.localizedDescription }
             model.reload()
         }
     }

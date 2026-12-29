@@ -89,9 +89,27 @@ import Testing
         let folder = try Folder("Host web\n"), shared = folder.shared
         try await shared.save(alice, change: shared.planSetUp(), edited: ["web"], servers: [])
         try folder.write("Include /tmp/other-tool\n" + folder.config! + "Host later\n")
-        guard case .notFirst(2, "Include /tmp/other-tool") = shared.status() else { Issue.record("\(shared.status())"); return }
+        guard case .notFirst(2, "Include /tmp/other-tool", nil) = shared.status() else { Issue.record("\(shared.status())"); return }
         try shared.undo(shared.planUndo())
         #expect(folder.config == "Include /tmp/other-tool\nHost web\nHost later\n")
+    }
+
+    /// The app's judgement has to match what ssh really does with a line that isn't first.
+    @Test(arguments: [
+        ("Include /tmp/other-tool", nil, true), ("Host *\n  Compression yes", nil, true), ("Match all\n  Compression yes", nil, true),
+        ("Host other\n  User x", "Host other", false), ("Match host other\n  User x", "Match host other", false),
+        ("Host other\n  User x\nHost *", nil, true),
+    ] as [(String, String?, Bool)])
+    func knowsWhenSshSkipsTheLine(above: String, block: String?, applies: Bool) async throws {
+        let folder = try Folder("Host web\n"), shared = folder.shared
+        try await shared.save(alice, change: shared.planSetUp(), edited: ["web"], servers: [])
+        try folder.write(above + "\n" + folder.config!)
+        guard case .notFirst(_, _, let found) = shared.status() else { Issue.record("\(shared.status())"); return }
+        #expect(found == block)
+        let user = try await SSHResolver(paths: folder.paths).resolve(SSHTarget(host: "web")).get().user
+        #expect((user == "alice") == applies)
+        // The undo shows what follows the line, not the top of the file.
+        #expect(try shared.planUndo()?.context == ["Host web"])
     }
 
     @Test func movesTheLineBackToTheTop() async throws {

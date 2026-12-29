@@ -5,6 +5,7 @@ struct SidebarView: View {
     @Environment(AppModel.self) private var model
     @State private var renaming: (id: UUID, name: String)?
     @State private var dropTarget: AppModel.Section.Kind?
+    @FocusState private var isSearching: Bool
 
     var body: some View {
         @Bindable var model = model
@@ -34,6 +35,8 @@ struct SidebarView: View {
             if let server = model.server(ids.first) { model.connect(to: server) }
         }
         .searchable(text: $model.search, placement: .sidebar, prompt: "Search")
+        .searchFocused($isSearching)
+        .onChange(of: model.searchFocusRequests) { isSearching = true }
         .overlay { emptyState(sections) }
         .safeAreaBar(edge: .bottom, spacing: 0) { SidebarFooter() }
         .alert("Rename Group", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
@@ -87,6 +90,9 @@ struct SidebarView: View {
 
     @ViewBuilder private func rowMenu(_ server: Server) -> some View {
         Button("Connect") { model.connect(to: server) }
+        Button("Connect As…") { model.connectAsRequest = server }
+        Button("Settings…") { model.settingsRequest = server }
+        Divider()
         Button("Copy ssh Command") { model.copyCommand(for: server) }
         Button("Check Now") { model.checkNow([server]) }.disabled(!model.canCheck(server))
         Divider()
@@ -152,6 +158,7 @@ struct SidebarFooter: View {
             ForEach(snapshot.problems, id: \.self) { problem in
                 Label(problem, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange).lineLimit(4).textSelection(.enabled)
             }
+            if let warning { SettingsLink { Label(warning, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange) }.buttonStyle(.plain) }
             if snapshot.hashedUnmatched > 0 {
                 Button { explainsHashes = true } label: {
                     Label("\(snapshot.hashedUnmatched) hashed \(snapshot.hashedUnmatched == 1 ? "entry" : "entries") not shown", systemImage: "number")
@@ -177,6 +184,16 @@ struct SidebarFooter: View {
         .foregroundStyle(.secondary)
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 14)
-        .padding(.vertical, snapshot.problems.isEmpty && snapshot.hashedUnmatched == 0 && model.hiddenCount == 0 ? 0 : 8)
+        .padding(.vertical, snapshot.problems.isEmpty && snapshot.hashedUnmatched == 0 && model.hiddenCount == 0 && warning == nil ? 0 : 8)
+    }
+
+    /// Another tool, or someone, has moved or removed the line that makes ssh follow the app's settings.
+    private var warning: String? {
+        switch model.snapshot.sharedStatus {
+        case .active: nil
+        case .notFirst(_, _, .some): "ssh is ignoring your saved settings for most servers"
+        case .notFirst: "Something in your ssh config now comes before Bright SSH's settings"
+        case .notSetUp: model.snapshot.appConfig.blocks.isEmpty ? nil : "ssh isn't using your saved settings"
+        }
     }
 }

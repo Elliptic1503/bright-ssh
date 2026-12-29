@@ -118,6 +118,20 @@ private actor FakeProber: TCPProbing {
         #expect(await prober.count == 3, "a forced check is never answered from memory")
     }
 
+    /// A server that an open terminal is hearing from doesn't need another connection.
+    @Test func anOpenTerminalReplacesTheCheck() async {
+        let prober = FakeProber([.connected(milliseconds: 5)]), contacts = ContactLog()
+        contacts.note(endpoint(1))
+        let monitor = OnlineMonitor(prober: prober, interval: 300, contacts: contacts, addressOf: { $0 })
+        await monitor.setEndpoints([endpoint(1)])
+        #expect(await waitFor(monitor, [endpoint(1)]) { $0.outcome == .inUse })
+        #expect(await prober.count == 0)
+        // Asking for a check, or losing the connection, brings back the real one.
+        await monitor.checkNow([endpoint(1)])
+        #expect(await waitFor(monitor, [endpoint(1)]) { $0.outcome == .connected(milliseconds: 5) })
+        #expect(await prober.count == 1)
+    }
+
     @Test func sleepingStopsChecks() async {
         let prober = FakeProber([.connected(milliseconds: 5)])
         let monitor = OnlineMonitor(prober: prober, interval: 300)

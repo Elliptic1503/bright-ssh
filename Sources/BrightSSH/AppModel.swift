@@ -16,8 +16,28 @@ final class AppModel {
     /// Set to ask for a group name. The server, if any, moves into the new group.
     var newGroupRequest: NewGroupRequest?
     var quickConnectFocusRequests = 0
+    var searchFocusRequests = 0
+
+    /// Set to show the settings or password sheet for a server.
+    var settingsRequest: Server?
+    var passwordRequest: PasswordAccount?
+    var connectAsRequest: Server?
+    /// Set to a server whose keys should be compared as soon as its details appear.
+    var compareRequest: Server.ID?
+    /// Goes up when a saved password changes, because views can't watch the Keychain.
+    private(set) var passwordChanges = 0
 
     struct NewGroupRequest { var server: Server.ID? }
+
+    let deck = TerminalDeck()
+    let passwords: PasswordStore
+    let contacts = ContactLog()
+    @ObservationIgnored private(set) var askpass: AskpassServer?
+    @ObservationIgnored private var socketFolder = NSTemporaryDirectory()
+    @ObservationIgnored private var socketCount = 0
+    @ObservationIgnored private let loginEnvironment = Task { await LoginShell.environment() }
+    /// Nil until the login shell has answered. The list doesn't wait for it.
+    @ObservationIgnored private var knownEnvironment: [String: String]?
 
     let options: LaunchOptions
     @ObservationIgnored private let store: StateStore
@@ -32,12 +52,29 @@ final class AppModel {
         store = StateStore(folder: options.stateFolder)
         let saved = store.load()
         state = saved
-        monitor = OnlineMonitor(interval: max(60, saved.checkInterval))
+        monitor = OnlineMonitor(interval: max(60, saved.checkInterval), contacts: contacts)
+        // Demo passwords stay apart from real ones.
+        passwords = PasswordStore(service: "io.github.elliptic1503.bright-ssh" + (options.paths.isOverride ? ".demo" : ""))
+        deck.model = self
         start()
     }
 
     private func start() {
         reload()
+        Task { [weak self, loginEnvironment] in
+            let environment = await loginEnvironment.value
+            guard let self else { return }
+            knownEnvironment = environment
+            // Match exec and ProxyCommand may only work with the shell's PATH.
+            if environment["PATH"] != ProcessInfo.processInfo.environment["PATH"] { reload() }
+        }
+        do {
+            socketFolder = try SocketFolder.prepare()
+            let helper = Bundle.main.bundleURL.appending(path: "Contents/Helpers/bright-ssh-askpass").path
+            askpass = try AskpassServer(socketPath: newSocketPath(), helper: helper)
+        } catch {
+            errorMessage = "Saved passwords won't be used this time. \(error.localizedDescription)"
+        }
         Task { [weak self, updates = monitor.updates] in
             for await reports in updates { self?.reports = reports }
         }
@@ -58,8 +95,8 @@ final class AppModel {
 
     func reload() {
         loading?.cancel()
-        loading = Task { [weak self, options, added = state.added] in
-            let loader = CatalogLoader(paths: options.paths)
+        loading = Task { [weak self, options, added = state.added, knownEnvironment] in
+            let loader = CatalogLoader(paths: options.paths, environment: knownEnvironment)
             let servers = await loader.loadServers(added: added)
             // Only the first load shows a list early. Later ones would flicker as hashed keys come and go.
             if let self, !self.hasLoaded { self.show(servers) }
@@ -70,6 +107,11 @@ final class AppModel {
                 Task { @MainActor in self?.reload() }
             }
         }
+    }
+
+    private func reloadNow() async {
+        reload()
+        await loading?.value
     }
 
     private func show(_ snapshot: CatalogSnapshot) {
@@ -116,6 +158,9 @@ final class AppModel {
         if state.hidden.contains(server.id) { return ServerStatus(state: .unknown, evidence: "Hidden servers aren't checked.") }
         if state.checkInterval == 0, server.resolved?.indirectRoute == nil, server.problem == nil {
             return ServerStatus(state: .unknown, evidence: "Online checks are turned off in Settings.")
+        }
+        if server.resolved?.indirectRoute != nil, deck.panes.values.contains(where: { $0.serverID == server.id && $0.isConnected }) {
+            return ServerStatus(state: .online, evidence: "A terminal here is connected to it.")
         }
         return ServerStatus(server: server, report: server.resolved.flatMap { reports[$0.endpoint] })
     }
@@ -201,28 +246,134 @@ final class AppModel {
             reload()
             selection = token.text
         }
-        open(target)
+        // The new row isn't in the list yet, and typed options count even for a known server.
+        var server = snapshot.servers.first { $0.id == selection }
+            ?? Server(typed: target)
+        if target.user != nil || target.port != nil { server.target = target }
+        deck.open(server)
         return nil
     }
 
-    func connect(to server: Server) { open(server.target) }
+    func connect(to server: Server) { deck.open(server) }
 
-    /// Milestone 1 hands over to Terminal. The built-in terminal replaces this in milestone 2.
-    private func open(_ target: SSHTarget) {
-        guard !options.paths.isOverride else {
-            errorMessage = "This is a demo folder, so nothing was opened. A normal launch would run:\n\n\(command(for: target))"
-            return
+    func connect(to server: Server, as user: String) {
+        do {
+            var server = server
+            server.target = try SSHTarget(host: server.target.host, user: user, port: server.target.port)
+            deck.open(server)
+        } catch { errorMessage = error.localizedDescription }
+    }
+
+    func showDetails(ofServer id: Server.ID) { selection = id; deck.selected = nil }
+
+    func compareKeys(ofServer id: Server.ID) { compareRequest = id; showDetails(ofServer: id) }
+
+    func environment() async -> [String: String] { await loginEnvironment.value }
+
+    var hostKeyTool: HostKeyTool { HostKeyTool(paths: options.paths, environment: knownEnvironment) }
+
+    /// Short, and starting with this app's process id so that leftovers can be recognised.
+    func newSocketPath() -> String {
+        socketCount += 1
+        return "\(socketFolder)/\(getpid())-\(socketCount)"
+    }
+
+    // MARK: Settings shared with ssh
+
+    var shared: SharedConfig { SharedConfig(paths: options.paths, environment: knownEnvironment) }
+
+    func editSettings(ofServer id: Server.ID) { settingsRequest = server(id) }
+
+    /// The change to ~/.ssh/config that saving needs, if any, so it can be shown first.
+    func neededConfigChange() throws -> SharedConfig.Change? { try shared.planSetUp() }
+
+    func saveSettings(_ settings: ServerSettings, for server: Server, ownName: String?, change: SharedConfig.Change?) async throws {
+        var settings = settings, config = try shared.load()
+        var names = snapshot.settingNames(for: server)
+        if let ownName {
+            guard !snapshot.servers.contains(where: { $0.configNames.contains(ownName) }) else {
+                throw ResolveError(message: "Another server is already called “\(ownName)”.")
+            }
+            settings.hostName = server.resolved?.hostname ?? server.target.host
+            settings.port = settings.port ?? server.resolved?.port
+            names = [ownName]
+        } else if let hostName = server.settings?.hostName {
+            settings.hostName = hostName
         }
-        var components = URLComponents()
-        components.scheme = "ssh"
-        components.host = target.host
-        components.user = target.user
-        components.port = target.port
-        guard let url = components.url, NSWorkspace.shared.open(url) else {
-            errorMessage = "No app on this Mac opens ssh links. Run this in Terminal instead:\n\n\(command(for: target))"
-            return
+        // Lines added by hand stay, unless everything is being removed.
+        if !settings.isEmpty { settings.keepExtraLines(from: config.settings(for: names.first ?? "")) }
+        config.set(settings, for: names)
+        try await shared.save(config, change: change, edited: names, servers: snapshot.servers)
+        if let ownName {
+            self.change { $0.rename(server.id, to: ownName) }
+            deck.renameServer(server.id, to: ownName)
+        }
+        await reloadNow()
+        if let ownName { selection = ownName }
+    }
+
+    /// Called after a login with another username has worked.
+    func keepUsername(_ user: String, forServer id: Server.ID) {
+        guard let server = server(id) else { return }
+        var settings = server.settings ?? ServerSettings()
+        settings.user = user
+        if settings.port == nil { settings.port = server.target.port }
+        do {
+            // The first change to the config, and a server without a name of its own, need a look first.
+            if try neededConfigChange() != nil || snapshot.needsOwnName(server) {
+                var proposal = server
+                proposal.settings = settings
+                settingsRequest = proposal
+                return
+            }
+        } catch { errorMessage = error.localizedDescription; return }
+        Task {
+            do { try await saveSettings(settings, for: server, ownName: nil, change: nil) } catch { errorMessage = error.localizedDescription }
         }
     }
+
+    func undoSharedConfig(_ change: SharedConfig.Change?) {
+        do {
+            // The Trash rather than gone, because it holds everything that was set up.
+            try shared.undo(change) { try FileManager.default.trashItem(at: $0, resultingItemURL: nil) }
+        } catch { errorMessage = error.localizedDescription }
+        reload()
+    }
+
+    /// Puts the Include line back at the top.
+    func repairSharedConfig(_ change: SharedConfig.Change) async throws {
+        let config = try shared.load()
+        try await shared.save(config, change: change, edited: [], servers: [])
+        reload()
+    }
+
+    // MARK: Passwords
+
+    func hasPassword(for account: PasswordAccount) -> Bool {
+        _ = passwordChanges
+        return passwords.hasPassword(for: account)
+    }
+
+    func savePassword(_ password: String, for account: PasswordAccount) throws {
+        try passwords.save(password, for: account)
+        passwordChanges += 1
+    }
+
+    func removePassword(for account: PasswordAccount) {
+        do { try passwords.remove(account) } catch { errorMessage = error.localizedDescription }
+        passwordChanges += 1
+    }
+
+    // MARK: Terminal settings
+
+    func setFontSize(_ size: Double) {
+        change { $0.fontSize = min(40, max(8, size)) }
+        deck.setFontSize(state.fontSize)
+    }
+    func setAllowsClipboard(_ allowed: Bool) { change { $0.allowsClipboard = allowed } }
+    func setConfirmsClosing(_ confirms: Bool) { change { $0.confirmsClosing = confirms } }
+
+    // MARK: Commands
 
     func command(for target: SSHTarget) -> String {
         // Names were checked when the target was made, so they contain nothing a shell would act on

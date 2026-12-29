@@ -22,6 +22,19 @@ public struct Server: Identifiable, Hashable, Sendable {
     public var keys: [KnownHostEntry]
     public var problem: String?
 
+    /// A server that was just typed and isn't in the list yet.
+    public init(typed target: SSHTarget) {
+        let token = HostToken(host: target.host, port: target.port ?? 22)
+        self.init(id: token.text, name: token.text, otherNames: [], configNames: [target.host], target: target, resolved: nil,
+                  origin: .added, keys: [], problem: nil)
+    }
+
+    init(id: String, name: String, otherNames: [String], configNames: [String] = [], settings: ServerSettings? = nil,
+         target: SSHTarget, resolved: ResolvedHost?, origin: Origin, keys: [KnownHostEntry], problem: String? = nil) {
+        self.id = id; self.name = name; self.otherNames = otherNames; self.configNames = configNames; self.settings = settings
+        self.target = target; self.resolved = resolved; self.origin = origin; self.keys = keys; self.problem = problem
+    }
+
     public var displayName: String { Self.displayName(name) }
 
     /// "[host]:2222" from known_hosts reads better as "host:2222".

@@ -14,6 +14,10 @@ public struct SavedState: Codable, Equatable, Sendable {
     public var added: [SSHTarget] = []
     /// Seconds between online checks. Zero turns them off.
     public var checkInterval: TimeInterval = 300
+    public var fontSize: Double = 13
+    /// Whether programs on servers may put text on the clipboard. They can never read it.
+    public var allowsClipboard = false
+    public var confirmsClosing = true
 
     public init() {}
 
@@ -22,6 +26,9 @@ public struct SavedState: Codable, Equatable, Sendable {
         groups = try values.decodeIfPresent([Group].self, forKey: .groups) ?? []
         hidden = try values.decodeIfPresent(Set<Server.ID>.self, forKey: .hidden) ?? []
         checkInterval = try values.decodeIfPresent(TimeInterval.self, forKey: .checkInterval) ?? 300
+        fontSize = min(40, max(8, try values.decodeIfPresent(Double.self, forKey: .fontSize) ?? 13))
+        allowsClipboard = try values.decodeIfPresent(Bool.self, forKey: .allowsClipboard) ?? false
+        confirmsClosing = try values.decodeIfPresent(Bool.self, forKey: .confirmsClosing) ?? true
         // Drop only the bad targets if the file was edited by hand.
         added = (try values.decodeIfPresent([Lenient<SSHTarget>].self, forKey: .added) ?? []).compactMap(\.value)
     }
@@ -34,6 +41,12 @@ public struct SavedState: Codable, Equatable, Sendable {
     public mutating func move(_ server: Server.ID, toGroup group: Group.ID?) {
         for index in groups.indices { groups[index].servers.removeAll { $0 == server } }
         if let group, let index = groups.firstIndex(where: { $0.id == group }) { groups[index].servers.append(server) }
+    }
+
+    /// Keeps a server's place when it gets a name of its own.
+    public mutating func rename(_ old: Server.ID, to new: Server.ID) {
+        for index in groups.indices { groups[index].servers = groups[index].servers.map { $0 == old ? new : $0 } }
+        if hidden.remove(old) != nil { hidden.insert(new) }
     }
 
     public func group(of server: Server.ID) -> Group? { groups.first { $0.servers.contains(server) } }

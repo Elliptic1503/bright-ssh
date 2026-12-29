@@ -20,6 +20,9 @@ public enum SocketFolder {
         return folder
     }
 
+    /// ssh makes a pane's socket when the login has succeeded, and removes it when it ends.
+    public static func contains(_ socket: String) -> Bool { access(socket, F_OK) == 0 }
+
     /// Names start with the process id of the app that made them, so a crash leaves nothing behind for long.
     private static func removeLeftovers(in folder: String) {
         for name in (try? FileManager.default.contentsOfDirectory(atPath: folder)) ?? [] {

@@ -28,6 +28,8 @@ public struct ServerSettings: Hashable, Sendable {
 
     public var isEmpty: Bool { self == ServerSettings() }
 
+    public mutating func keepExtraLines(from old: ServerSettings?) { extra = old?.extra ?? [] }
+
     /// Every value ends up in a config file, so nothing may break out of its line or mean something else to ssh.
     public func validate() throws {
         if let hostName { try Self.plain(InputCheck.host(hostName), "address") }

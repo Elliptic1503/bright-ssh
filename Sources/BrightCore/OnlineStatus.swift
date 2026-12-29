@@ -3,6 +3,8 @@ import Network
 
 public enum ProbeOutcome: Hashable, Sendable {
     case connected(milliseconds: Int)
+    /// An open terminal heard from the server lately, so it wasn't contacted again.
+    case inUse
     case refused
     case timedOut
     case unreachable(String)
@@ -14,7 +16,14 @@ public enum ProbeOutcome: Hashable, Sendable {
     var saysOffline: Bool {
         switch self {
         case .refused, .timedOut, .unreachable: true
-        case .connected, .nameNotFound, .localNetworkBlocked, .macOffline: false
+        case .connected, .inUse, .nameNotFound, .localNetworkBlocked, .macOffline: false
+        }
+    }
+
+    var saysOnline: Bool {
+        switch self {
+        case .connected, .inUse: true
+        default: false
         }
     }
 }
@@ -50,6 +59,7 @@ public struct ServerStatus: Hashable, Sendable {
         }
         let (state, evidence): (ServerState, String) = switch outcome {
         case .connected(let ms): (.online, "Port \(endpoint.port) answered in \(ms) ms.")
+        case .inUse: (.online, "A terminal here is connected and heard from it.")
         case .refused: (.offline, "The machine refused the connection on port \(endpoint.port).")
         case .timedOut: (.offline, "No answer from \(endpoint) in time.")
         case .unreachable(let reason): (.offline, "Can't reach \(endpoint): \(reason).")
@@ -197,13 +207,15 @@ public actor OnlineMonitor {
     private let confirmDelay: TimeInterval
     /// A second click straight after a check gets the same answer.
     private let manualReuse: TimeInterval
+    private let contacts: ContactLog?
 
     public init(prober: any TCPProbing = NetworkProbe(), interval: TimeInterval, timeout: TimeInterval = 8, confirmDelay: TimeInterval = 3,
-                manualReuse: TimeInterval = 3, addressOf: (@Sendable (String) async -> String?)? = nil) {
+                manualReuse: TimeInterval = 3, contacts: ContactLog? = nil, addressOf: (@Sendable (String) async -> String?)? = nil) {
         self.prober = SharedProber(prober: prober, addressOf: addressOf ?? SharedProber.resolve)
         self.timeout = timeout
         self.confirmDelay = confirmDelay
         self.manualReuse = manualReuse
+        self.contacts = contacts
         schedule = CheckSchedule(interval: interval)
         (updates, continuation) = AsyncStream.makeStream(bufferingPolicy: .bufferingNewest(1))
     }
@@ -285,9 +297,14 @@ public actor OnlineMonitor {
 
     private func check(_ endpoint: Endpoint, generation started: Int) async {
         // Half the interval keeps one machine to a handful of contacts in any ten minutes.
-        let reuse = requested.remove(endpoint) == nil ? schedule.interval / 2 : manualReuse
-        var result = await prober.probe(endpoint, timeout: timeout, reuse: reuse)
-        if result.outcome.saysOffline, case .connected = reports[endpoint]?.outcome {
+        let wasRequested = requested.remove(endpoint) != nil
+        var result: SharedProber.Result
+        if !wasRequested, let heard = contacts?.last(endpoint), heard.timeIntervalSinceNow > -schedule.interval {
+            result = .init(outcome: .inUse, date: heard)
+        } else {
+            result = await prober.probe(endpoint, timeout: timeout, reuse: wasRequested ? manualReuse : schedule.interval / 2)
+        }
+        if result.outcome.saysOffline, reports[endpoint]?.outcome?.saysOnline == true {
             // One dropped packet shouldn't turn a server red.
             try? await Task.sleep(for: .seconds(confirmDelay))
             result = await prober.probe(endpoint, timeout: timeout, reuse: 0)
@@ -348,4 +365,14 @@ public struct NetworkProbe: TCPProbing {
         default: .unreachable(error.localizedDescription)
         }
     }
+}
+
+/// When open terminals last heard from their servers. A server that's talking doesn't need checking.
+public final class ContactLog: @unchecked Sendable {
+    private let lock = NSLock()
+    private var dates: [Endpoint: Date] = [:]
+    public init() {}
+    public func note(_ endpoint: Endpoint) { lock.withLock { dates[endpoint] = .now } }
+    public func forget(_ endpoint: Endpoint) { lock.withLock { dates[endpoint] = nil } }
+    public func last(_ endpoint: Endpoint) -> Date? { lock.withLock { dates[endpoint] } }
 }

@@ -10,16 +10,25 @@ struct MainView: View {
         NavigationSplitView {
             SidebarView().navigationSplitViewColumnWidth(min: 220, ideal: 270, max: 420)
         } detail: {
-            if let server = model.server(model.selection) {
-                ServerDetailView(server: server).id(server.id)
-            } else {
-                ContentUnavailableView {
-                    Label("No Server Selected", systemImage: "sun.max")
-                } description: {
-                    Text("Choose a server, or press ⌘K and type user@host to connect to a new one.")
+            VStack(spacing: 0) {
+                if !model.deck.tabs.isEmpty { TabBar() }
+                if let tab = model.deck.tab {
+                    TerminalArea(tab: tab).id(tab.id).navigationTitle(model.deck.pane?.name ?? "Bright SSH")
+                } else {
+                    details
                 }
             }
         }
+        .onChange(of: model.selection) { if model.selection != nil { model.deck.selected = nil } }
+        .sheet(item: $model.settingsRequest) { ServerSettingsSheet(server: $0) }
+        .sheet(item: $model.connectAsRequest) { ConnectAsSheet(server: $0) }
+        .sheet(isPresented: Binding(get: { model.passwordRequest != nil }, set: { if !$0 { model.passwordRequest = nil } })) {
+            if let account = model.passwordRequest { PasswordSheet(account: account) }
+        }
+        .confirmationDialog(closeTitle, isPresented: Binding(get: { model.deck.closeRequest != nil }, set: { if !$0 { model.deck.closeRequest = nil } }),
+                            presenting: model.deck.closeRequest) { request in
+            Button("Close") { model.deck.perform(request) }.keyboardShortcut(.defaultAction)
+        } message: { _ in Text("Programs running in it will be stopped, unless they run in tmux or screen.") }
         .toolbar {
             ToolbarItem(placement: .principal) { QuickConnectField() }
             ToolbarItem {
@@ -35,6 +44,25 @@ struct MainView: View {
         }
         .alert("Bright SSH", isPresented: Binding(get: { model.errorMessage != nil }, set: { if !$0 { model.errorMessage = nil } }),
                presenting: model.errorMessage) { _ in Button("OK") {} } message: { Text($0) }
+    }
+}
+
+extension MainView {
+    @ViewBuilder private var details: some View {
+        if let server = model.server(model.selection) {
+            ServerDetailView(server: server).id(server.id)
+        } else {
+            ContentUnavailableView {
+                Label("No Server Selected", systemImage: "sun.max")
+            } description: {
+                Text("Double-click a server to connect, or press ⌘K and type user@host to connect to a new one.")
+            }
+        }
+    }
+
+    private var closeTitle: String {
+        if case .tab = model.deck.closeRequest { return "Close this tab?" }
+        return "Close this terminal?"
     }
 }
 

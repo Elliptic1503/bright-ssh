@@ -11,23 +11,31 @@ final class PTYProcess: @unchecked Sendable {
 
     init(_ executable: String, _ arguments: [String], environment: [String: String] = [:]) throws {
         let base = ["PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "HOME": NSHomeDirectory(), "TERM": "xterm-256color", "USER": NSUserName()]
-        let argv = ([executable] + arguments).map { strdup($0) } + [nil]
-        let envp = base.merging(environment) { $1 }.map { strdup("\($0)=\($1)") } + [nil]
-        defer { (argv + envp).forEach { free($0) } }
+        let argv = Self.cStrings([executable] + arguments)
+        let envp = Self.cStrings(base.merging(environment) { $1 }.map { "\($0)=\($1)" })
+        defer { for list in [argv, envp] { list.forEach { free($0) }; list.deallocate() } }
+        let program = argv[0], argvStart = argv.baseAddress, envpStart = envp.baseAddress
         var size = winsize(ws_row: 40, ws_col: 200, ws_xpixel: 0, ws_ypixel: 0), master: Int32 = -1
-        // Everything the child needs is ready, because it can't safely allocate after the fork.
+        var none = sigset_t()
+        sigemptyset(&none)
+        // Between the fork and execve only plain system calls are safe. Even a for loop over an array can
+        // need a lock in the Swift runtime that another test's thread held at the moment of the fork.
         let child = forkpty(&master, nil, nil, &size)
         if child == 0 {
             // Tests run on threads that block or ignore Control-C, and a shell can't undo that.
             // The app starts panes from its main thread, which doesn't.
-            var none = sigset_t()
-            sigemptyset(&none)
+            signal(SIGINT, SIG_DFL)
+            signal(SIGQUIT, SIG_DFL)
+            signal(SIGPIPE, SIG_DFL)
+            signal(SIGHUP, SIG_DFL)
+            signal(SIGTERM, SIG_DFL)
             sigprocmask(SIG_SETMASK, &none, nil)
-            for number in [SIGINT, SIGQUIT, SIGPIPE, SIGHUP, SIGTERM] { signal(number, SIG_DFL) }
-            execve(argv[0], argv, envp)
+            execve(program, argvStart, envpStart)
             _exit(127)
         }
         guard child > 0 else { throw CocoaError(.executableLoad) }
+        // Or the next test's program would keep this terminal open, and nothing here would ever hang up.
+        _ = fcntl(master, F_SETFD, FD_CLOEXEC)
         pid = child
         terminal = master
         Thread.detachNewThread { [self, terminal] in
@@ -45,6 +53,12 @@ final class PTYProcess: @unchecked Sendable {
     }
 
     deinit { close(terminal) }
+
+    private static func cStrings(_ strings: [String]) -> UnsafeMutableBufferPointer<UnsafeMutablePointer<CChar>?> {
+        let list = UnsafeMutableBufferPointer<UnsafeMutablePointer<CChar>?>.allocate(capacity: strings.count + 1)
+        _ = list.initialize(from: strings.map { strdup($0) } + [nil])
+        return list
+    }
 
     var output: String { lock.withLock { String(decoding: bytes, as: UTF8.self) } }
     func type(_ text: String) { _ = Array(text.utf8).withUnsafeBytes { write(terminal, $0.baseAddress, $0.count) } }

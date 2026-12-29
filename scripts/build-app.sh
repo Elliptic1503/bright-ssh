@@ -18,17 +18,21 @@ bin="$(swift build -c "$config" --arch arm64 --show-bin-path)"
 
 app="build/Bright SSH.app"
 rm -rf "$app"
-mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+mkdir -p "$app/Contents/MacOS" "$app/Contents/Helpers" "$app/Contents/Resources"
 cp "$bin/BrightSSH" "$app/Contents/MacOS/BrightSSH"
-if [[ "$config" == release ]]; then strip -rSTx "$app/Contents/MacOS/BrightSSH"; fi
+cp "$bin/bright-ssh-askpass" "$app/Contents/Helpers/bright-ssh-askpass"
+if [[ "$config" == release ]]; then strip -rSTx "$app/Contents/MacOS/BrightSSH" "$app/Contents/Helpers/bright-ssh-askpass"; fi
 cp Resources/Info.plist "$app/Contents/Info.plist"
 cp Resources/AppIcon.icns "$app/Contents/Resources/AppIcon.icns"
 cp LICENSE "$app/Contents/Resources/LICENSE.txt"
+cp Resources/Acknowledgements.txt "$app/Contents/Resources/Acknowledgements.txt"
 plutil -replace CFBundleShortVersionString -string "$version" "$app/Contents/Info.plist"
 plutil -replace CFBundleVersion -string "$build" "$app/Contents/Info.plist"
 
 sign=(codesign --force --options runtime --sign "$identity")
 if [[ "$identity" == Developer\ ID* ]]; then sign+=(--timestamp); else sign+=(--timestamp=none); fi
+# The helper is signed first, because the app's signature covers it.
+"${sign[@]}" "$app/Contents/Helpers/bright-ssh-askpass"
 "${sign[@]}" "$app"
 codesign --verify --strict "$app"
 

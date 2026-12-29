@@ -1,21 +1,28 @@
 # Bright SSH
 
-A small native SSH manager for Apple silicon Macs. It lists the servers you already have in `~/.ssh`, shows which are online, and leaves every connection to macOS's own `/usr/bin/ssh`, so your keys, agent, jump hosts and `Match` rules work as they do in Terminal.
+A small native SSH manager for Apple silicon Macs. It lists the servers you already have in `~/.ssh`, shows which are online, opens them in tabs and splits, and leaves every connection to macOS's own `/usr/bin/ssh`, so your keys, agent, jump hosts and `Match` rules work as they do in Terminal.
 
-**Status: early development.** Milestone 1 of 6 is done. There's no release yet.
+**Status: early development.** Milestone 2 of 6 is done. There's no release yet.
 
 ## What works now
 
 - The server list comes from `known_hosts` and your ssh config, including `Include` files, and updates when they change.
-- Groups, search, hiding, and quick connect by typing `user@host:port`. Connecting opens Terminal for now.
+- Groups, search, hiding, and quick connect by typing `user@host:port`.
+- A built-in terminal with tabs and nested splits. If a login is refused, you can connect as someone else and keep that username if it works.
+- Settings per server: username, port, key, jump host, agent forwarding, compression and keep-alive. Plain `ssh` in Terminal follows them too, and one button undoes all of it.
+- Optional saved passwords, kept in your login keychain. Your keys are always tried first.
 - Online, offline or unknown for each server, with the evidence in a tooltip.
 - A host key viewer that shows fingerprints, compares them with the server, and warns if a key has changed.
 
-Next come the built-in terminal, passwords, a live dashboard, broadcast and a file browser.
+Next come reboot detection, a live dashboard, broadcast and a file browser.
 
 ## Good to know
 
-- **It only reads your ssh files.** The one exception is removing stored host keys, which runs `ssh-keygen -R` after you confirm.
+- **Your ssh config:** server settings go in `~/.ssh/brightssh.conf`, a file of the app's own. The first time you save one, the app shows you the single `Include` line it wants to add at the top of `~/.ssh/config`, and makes a dated backup. It never changes another line. Nothing is written until you agree.
+- **Undo** removes that line and moves `brightssh.conf` to the Trash. It doesn't restore the backup, because other tools may have edited your config since.
+- **Your known hosts:** the app only removes stored keys, with `ssh-keygen -R`, after you confirm. New keys are accepted by you, in the terminal, as usual.
+- **Saved passwords** are sent only when ssh asks for that exact username and host, and once per connection. Jump hosts never get them. macOS may ask you to allow Keychain access again after you update or rebuild the app.
+- **Servers can't read your clipboard.** Letting them copy to it, as tmux and vim do, is off until you allow it in Settings.
 - **Online checks** open a connection to the ssh port every 5 minutes and close it without logging in. fail2ban's `ddos` and `aggressive` modes count these, so checking more often can get your Mac banned.
 - **Servers behind a jump host** show as unknown, because a direct check would prove nothing.
 - **Local network:** macOS asks for permission the first time. Without it, servers on your LAN show as unknown.
@@ -30,8 +37,8 @@ scripts/build-app.sh
 open "build/Bright SSH.app"
 ```
 
-`scripts/demo.sh` runs the built app against made-up servers without touching your `~/.ssh`. `swift test` runs the tests.
+`scripts/demo.sh` runs the built app against made-up servers without touching your `~/.ssh`. With `--logins` it adds Docker containers you can log in to. `swift test` runs the tests, and `scripts/test-containers.sh` tests logins on Debian, Ubuntu and Rocky Linux.
 
 ## Licence
 
-[MIT](LICENSE)
+[MIT](LICENSE). The terminal is [SwiftTerm](https://github.com/migueldeicaza/SwiftTerm), also MIT. See the [acknowledgements](Resources/Acknowledgements.txt).

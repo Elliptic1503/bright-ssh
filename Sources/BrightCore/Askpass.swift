@@ -48,6 +48,10 @@ public final class AskpassServer: @unchecked Sendable {
             // Looking up a password may wait for a Keychain question, so don't hold up other panes.
             DispatchQueue.global(qos: .userInitiated).async { [weak self] in
                 self?.answer(connection)
+                // A pane started at just the wrong moment may have inherited the connection, and then
+                // close alone would leave the helper waiting for the end of the answer. Only the sending
+                // half: the helper has closed the other one, and macOS refuses SHUT_RDWR after that.
+                shutdown(connection, SHUT_WR)
                 close(connection)
             }
         }

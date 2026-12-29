@@ -5,12 +5,14 @@ Native SSH manager for Apple silicon Macs. Swift 6, SwiftUI, AppKit where SwiftU
 ## Commands
 - `swift test`: all tests. `swift test --filter CatalogTests` runs one suite.
 - `scripts/build-app.sh [release|debug]`: builds and signs `build/Bright SSH.app`.
-- `scripts/demo.sh [extra servers]`: runs the app against made-up servers on localhost.
+- `scripts/demo.sh [--logins] [extra servers]`: runs the app against made-up servers on localhost. `--logins` adds Docker containers to log in to.
+- `scripts/test-containers.sh`: login tests on Debian, Ubuntu and Rocky. Needs Docker, so CI doesn't run them.
 
 ## Layout
 - `Sources/BrightCore`: all logic, no UI. New logic goes here, with tests.
-- `Sources/BrightSSH`: the app.
-- `Tests/IntegrationTests`: uses a throwaway sshd on localhost.
+- `Sources/BrightSSH`: the app. Terminal panes, tabs and splits are in `Terminal/`.
+- `Sources/Askpass`: the helper ssh runs to ask for a password. It decides nothing: `AskpassServer` in the app does.
+- `Tests/IntegrationTests`: uses a throwaway sshd on localhost. In a child between `fork` and `exec`, make only plain system calls: even a `for` loop over an array can crash there.
 
 ## Rules
 - Every connection goes through `/usr/bin/ssh`. No SSH libraries.

@@ -1,9 +1,13 @@
 #!/bin/bash
 # Runs the app against made-up servers. Your real ~/.ssh is never read or changed.
-#   scripts/demo.sh [extra servers]     e.g. "scripts/demo.sh 40" for a longer list
+#   scripts/demo.sh [--logins] [extra servers]     e.g. "scripts/demo.sh 40" for a longer list
 # An sshd on localhost plays the servers that are online. Press Ctrl-C to stop it.
+# --logins puts throwaway Docker containers behind aurora, lighthouse and staging, so that you can
+# log in: aurora with a key, lighthouse with the password in build/demo/password, and staging only
+# as alice, to see what happens with a wrong username.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+logins=; if [[ "${1:-}" == --logins ]]; then logins=1; shift; fi
 extra="${1:-0}"
 demo="$PWD/build/demo"
 rm -rf "$demo"; mkdir -p "$demo/conf.d"; chmod 700 "$demo"
@@ -28,27 +32,50 @@ UsePAM no
 CONF
 done
 
+if [[ -n "$logins" ]]; then
+  trap 'docker rm -f bright-ssh-demo-{aurora,lighthouse,staging} >/dev/null 2>&1' EXIT
+  # Left over if the last run was killed.
+  docker rm -f bright-ssh-demo-{aurora,lighthouse,staging} >/dev/null 2>&1 || true
+  key user_key ed25519 ''
+  (umask 077; LC_ALL=C tr -dc 'a-z0-9' < /dev/urandom | head -c 12 > "$demo/password" || true)
+  # Starts a container and prints its port and host key.
+  container() {
+    docker build -q -t "bright-ssh-test-$2" -f "Tests/Containers/$2.Dockerfile" Tests/Containers >/dev/null
+    docker run -d --name "bright-ssh-demo-$1" --hostname "$1" -p 127.0.0.1::22 "bright-ssh-test-$2" >/dev/null
+    { printf 'alice:'; cat "$demo/password"; echo; } | docker exec -i "bright-ssh-demo-$1" chpasswd
+    if [[ "$1" != lighthouse ]]; then
+      docker exec -i "bright-ssh-demo-$1" sh -c 'cat > /home/alice/.ssh/authorized_keys && chown alice /home/alice/.ssh/authorized_keys' < "$demo/user_key.pub"
+    fi
+    echo "$(docker port "bright-ssh-demo-$1" 22 | sed 's/.*://') $(docker exec "bright-ssh-demo-$1" cat /etc/ssh/ssh_host_ed25519_key.pub | cut -d' ' -f1,2)"
+  }
+  aurora="$(container aurora debian)"; lighthouse="$(container lighthouse ubuntu)"; staging="$(container staging rocky)"
+fi
+
 host() { printf 'Host %s\n  HostName %s\n  Port %s\n  User %s\n\n' "$1" "$2" "$3" "$4"; }
 {
   echo "Include $demo/conf.d/*.conf"
-  host aurora 127.0.0.1 $((base + 0)) alice
+  host aurora 127.0.0.1 "$([[ -n "$logins" ]] && echo "${aurora%% *}" || echo $((base + 0)))" alice
   host "media jellyfin" 127.0.0.1 $((base + 1)) alice
   host backup 127.0.0.1 $((base + 2)) borg
-  host lighthouse 127.0.0.1 $((base + 3)) ops
+  if [[ -n "$logins" ]]; then host lighthouse 127.0.0.1 "${lighthouse%% *}" alice; else host lighthouse 127.0.0.1 $((base + 3)) ops; fi
   host attic 192.0.2.44 22 alice
   host printer-pi printer.invalid 22 pi
   printf 'Host inner-db\n  HostName 10.20.0.5\n  User postgres\n  ProxyJump lighthouse\n\n'
   printf 'Host *.example.org\n  User alice\n\n'
   # Options don't reach the second ssh that a jump host needs, so the config repeats this one.
   printf 'Host *\n  UserKnownHostsFile "%s"\n  GlobalKnownHostsFile /dev/null\n' "$demo/known_hosts"
+  if [[ -n "$logins" ]]; then printf '  IdentityFile "%s"\n  IdentitiesOnly yes\n' "$demo/user_key"; fi
 } > "$demo/config"
 {
-  host staging 127.0.0.1 $((base + 4)) deploy
+  host staging 127.0.0.1 "$([[ -n "$logins" ]] && echo "${staging%% *}" || echo $((base + 4)))" deploy
   host replaced 127.0.0.1 $((base + 5)) deploy
   for ((i = 0; i < extra; i++)); do host "node-$(printf %02d $i)" 127.0.0.1 $((base + ports + i)) admin; done
 } > "$demo/conf.d/work.conf"
 {
   for ((i = 0; i < 5; i++)); do echo "[127.0.0.1]:$((base + i)) $(public host_key)"; done
+  if [[ -n "$logins" ]]; then
+    for entry in "$aurora" "$lighthouse" "$staging"; do echo "[127.0.0.1]:${entry%% *} ${entry#* }"; done
+  fi
   echo "[127.0.0.1]:$((base + 0)) $(public host_rsa)"
   echo "[127.0.0.1]:$((base + 5)) $(public other_key)"
   echo "github.com $(public other_key)"
@@ -65,7 +92,7 @@ cat > "$demo/bright-ssh-state/state.json" <<'JSON'
 JSON
 
 for config in "$demo"/sshd_config.*; do /usr/sbin/sshd -D -f "$config" -E "$demo/sshd.log" & done
-trap 'kill $(jobs -p) 2>/dev/null' EXIT
+trap 'kill $(jobs -p) 2>/dev/null; [[ -z "$logins" ]] || docker rm -f bright-ssh-demo-{aurora,lighthouse,staging} >/dev/null 2>&1' EXIT
 echo "Demo folder: $demo"
 [[ -n "${NO_APP:-}" ]] || open -n "build/Bright SSH.app" --args --ssh-dir "$demo"
 wait
