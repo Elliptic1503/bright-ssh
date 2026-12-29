@@ -13,9 +13,10 @@ key host_key ed25519 ''; key host_rsa rsa ''; key other_key ed25519 ''
 public() { cut -d' ' -f1,2 "$demo/$1.pub"; }
 
 base=42300; ports=6
-{
-  for ((i = 0; i < ports + extra; i++)); do echo "Port $((base + i))"; done
-  cat <<CONF
+# sshd accepts at most 16 ports, so longer lists need more than one.
+for ((first = 0; first < ports + extra; first += 16)); do
+  for ((i = first; i < first + 16 && i < ports + extra; i++)); do echo "Port $((base + i))"; done > "$demo/sshd_config.$first"
+  cat >> "$demo/sshd_config.$first" <<CONF
 ListenAddress 127.0.0.1
 HostKey $demo/host_key
 HostKey $demo/host_rsa
@@ -25,7 +26,7 @@ PasswordAuthentication no
 KbdInteractiveAuthentication no
 UsePAM no
 CONF
-} > "$demo/sshd_config"
+done
 
 host() { printf 'Host %s\n  HostName %s\n  Port %s\n  User %s\n\n' "$1" "$2" "$3" "$4"; }
 {
@@ -36,7 +37,8 @@ host() { printf 'Host %s\n  HostName %s\n  Port %s\n  User %s\n\n' "$1" "$2" "$3
   host lighthouse 127.0.0.1 $((base + 3)) ops
   host attic 192.0.2.44 22 alice
   host printer-pi printer.invalid 22 pi
-  printf 'Host inner-db\n  HostName 10.20.0.5\n  User postgres\n  ProxyJump lighthouse\n'
+  printf 'Host inner-db\n  HostName 10.20.0.5\n  User postgres\n  ProxyJump lighthouse\n\n'
+  printf 'Host *.example.org\n  User alice\n'
 } > "$demo/config"
 {
   host staging 127.0.0.1 $((base + 4)) deploy
@@ -60,8 +62,8 @@ cat > "$demo/bright-ssh-state/state.json" <<'JSON'
 {"id":"6F0E8C1A-0000-4000-8000-000000000002","name":"Work","servers":["staging","lighthouse","inner-db","replaced"]}],"hidden":["github.com"]}
 JSON
 
-/usr/sbin/sshd -D -f "$demo/sshd_config" -E "$demo/sshd.log" &
-trap 'kill $! 2>/dev/null' EXIT
+for config in "$demo"/sshd_config.*; do /usr/sbin/sshd -D -f "$config" -E "$demo/sshd.log" & done
+trap 'kill $(jobs -p) 2>/dev/null' EXIT
 echo "Demo folder: $demo"
 [[ -n "${NO_APP:-}" ]] || open -n "build/Bright SSH.app" --args --ssh-dir "$demo"
 wait

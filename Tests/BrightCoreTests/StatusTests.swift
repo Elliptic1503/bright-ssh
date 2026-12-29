@@ -65,26 +65,26 @@ private actor FakeProber: TCPProbing {
 
 @Suite struct MonitorTests {
     private func waitFor(
-        _ monitor: OnlineMonitor, _ endpoint: Endpoint, _ condition: @escaping @Sendable (CheckReport) -> Bool
-    ) async -> CheckReport? {
-        await withTaskGroup(of: CheckReport?.self) { group in
+        _ monitor: OnlineMonitor, _ endpoints: [Endpoint], _ condition: @escaping @Sendable (CheckReport) -> Bool
+    ) async -> Bool {
+        await withTaskGroup(of: Bool.self) { group in
             group.addTask {
-                for await reports in monitor.updates { if let report = reports[endpoint], condition(report) { return report } }
-                return nil
+                for await reports in monitor.updates where endpoints.allSatisfy({ reports[$0].map(condition) ?? false }) { return true }
+                return false
             }
-            group.addTask { try? await Task.sleep(for: .seconds(8)); return nil }
+            group.addTask { try? await Task.sleep(for: .seconds(8)); return false }
             defer { group.cancelAll() }
-            return await group.next() ?? nil
+            return await group.next()!
         }
     }
 
     @Test func oneFailureIsConfirmedBeforeGoingOffline() async {
         let prober = FakeProber([.connected(milliseconds: 5), .timedOut, .connected(milliseconds: 6)])
-        let monitor = OnlineMonitor(prober: prober, interval: 300, confirmDelay: 0.05)
+        let monitor = OnlineMonitor(prober: prober, interval: 300, confirmDelay: 0.05, manualReuse: 0)
         await monitor.setEndpoints([endpoint(1)])
-        #expect(await waitFor(monitor, endpoint(1)) { $0.outcome == .connected(milliseconds: 5) && !$0.isChecking } != nil)
+        #expect(await waitFor(monitor, [endpoint(1)]) { $0.outcome == .connected(milliseconds: 5) && !$0.isChecking })
         await monitor.checkNow([endpoint(1)])
-        #expect(await waitFor(monitor, endpoint(1)) { $0.outcome == .connected(milliseconds: 6) } != nil)
+        #expect(await waitFor(monitor, [endpoint(1)]) { $0.outcome == .connected(milliseconds: 6) })
         #expect(await prober.count == 3)
     }
 
@@ -92,13 +92,30 @@ private actor FakeProber: TCPProbing {
         let prober = FakeProber([.connected(milliseconds: 5), .timedOut])
         let monitor = OnlineMonitor(prober: prober, interval: 300, confirmDelay: 0.05)
         await monitor.setEndpoints([endpoint(1)])
-        _ = await waitFor(monitor, endpoint(1)) { $0.outcome == .connected(milliseconds: 5) }
+        _ = await waitFor(monitor, [endpoint(1)]) { $0.outcome == .connected(milliseconds: 5) }
         await monitor.setNetworkAvailable(false)
-        let report = await waitFor(monitor, endpoint(1)) { $0.outcome == .macOffline }
-        #expect(report != nil)
+        #expect(await waitFor(monitor, [endpoint(1)]) { $0.outcome == .macOffline })
         await monitor.checkNow([endpoint(1)])
         try? await Task.sleep(for: .milliseconds(200))
         #expect(await prober.count == 1, "nothing is contacted while the Mac is offline")
+    }
+
+    /// Five names for one server must not add up to five contacts.
+    @Test func namesForOneMachineShareOneCheck() async {
+        let prober = FakeProber([.connected(milliseconds: 5)])
+        let monitor = OnlineMonitor(prober: prober, interval: 300, addressOf: { _ in "192.0.2.1" })
+        await monitor.setEndpoints(Set((0..<5).map(endpoint)))
+        #expect(await waitFor(monitor, (0..<5).map(endpoint)) { $0.outcome == .connected(milliseconds: 5) })
+        #expect(await prober.count == 1)
+    }
+
+    @Test func differentPortsAreCheckedSeparately() async {
+        let prober = FakeProber([.connected(milliseconds: 5)])
+        let shared = SharedProber(prober: prober, addressOf: { _ in "192.0.2.1" })
+        for port in [22, 2222] { _ = await shared.probe(Endpoint(host: "a", port: port), timeout: 1, reuse: 100) }
+        #expect(await prober.count == 2)
+        _ = await shared.probe(Endpoint(host: "b", port: 22), timeout: 1, reuse: 0)
+        #expect(await prober.count == 3, "a forced check is never answered from memory")
     }
 
     @Test func sleepingStopsChecks() async {

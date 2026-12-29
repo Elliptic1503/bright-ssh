@@ -59,16 +59,24 @@ final class AppModel {
     func reload() {
         loading?.cancel()
         loading = Task { [weak self, options, added = state.added] in
-            let snapshot = await CatalogLoader(paths: options.paths).load(added: added)
+            let loader = CatalogLoader(paths: options.paths)
+            let servers = await loader.loadServers(added: added)
+            // Only the first load shows a list early. Later ones would flicker as hashed keys come and go.
+            if let self, !self.hasLoaded { self.show(servers) }
+            let snapshot = await loader.matchHashedEntries(in: servers)
             guard !Task.isCancelled, let self else { return }
-            self.snapshot = snapshot
-            hasLoaded = true
-            if let selection, server(selection) == nil { self.selection = nil }
-            updateMonitoredEndpoints()
+            show(snapshot)
             watcher = FileWatcher(files: snapshot.watchedFiles, folders: snapshot.watchedFolders) { [weak self] in
                 Task { @MainActor in self?.reload() }
             }
         }
+    }
+
+    private func show(_ snapshot: CatalogSnapshot) {
+        self.snapshot = snapshot
+        hasLoaded = true
+        if let selection, server(selection) == nil { self.selection = nil }
+        updateMonitoredEndpoints()
     }
 
     struct Section: Identifiable {

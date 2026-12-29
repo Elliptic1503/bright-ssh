@@ -18,10 +18,18 @@ public struct Server: Identifiable, Hashable, Sendable {
     public var keys: [KnownHostEntry]
     public var problem: String?
 
+    public var displayName: String { Self.displayName(name) }
+
+    /// "[host]:2222" from known_hosts reads better as "host:2222".
+    public static func displayName(_ name: String) -> String {
+        guard name.hasPrefix("["), let token = HostToken(name) else { return name }
+        return Endpoint(host: token.host, port: token.port).description
+    }
+
     public func matches(search: String) -> Bool {
         let words = search.split(separator: " ")
         guard !words.isEmpty else { return true }
-        let fields = [name] + otherNames + [resolved?.hostname, resolved?.user ?? target.user].compactMap { $0 }
+        let fields = [name, displayName] + otherNames + [resolved?.hostname, resolved?.user ?? target.user].compactMap { $0 }
         return words.allSatisfy { word in fields.contains { $0.localizedCaseInsensitiveContains(word) } }
     }
 }
@@ -33,6 +41,7 @@ public struct CatalogSnapshot: Sendable {
     public var watchedFiles: [String] = []
     public var watchedFolders: [String] = []
     public var problems: [String] = []
+    var entries: [KnownHostEntry] = []
     public init() {}
 }
 
@@ -100,7 +109,13 @@ public struct CatalogLoader: Sendable {
         resolver = SSHResolver(paths: paths, environment: environment)
     }
 
+    /// Everything, including which hashed lines belong to which server.
     public func load(added: [SSHTarget] = []) async -> CatalogSnapshot {
+        await matchHashedEntries(in: loadServers(added: added))
+    }
+
+    /// The list without the hashed lines, which take longer to match.
+    public func loadServers(added: [SSHTarget] = []) async -> CatalogSnapshot {
         var snapshot = CatalogSnapshot()
         let scan = SSHConfigScanner(includeBase: paths.folder).scan(paths.config)
         let knownText = FileManager.default.contents(atPath: paths.knownHosts).map { String(decoding: $0, as: UTF8.self) }
@@ -159,25 +174,9 @@ public struct CatalogLoader: Sendable {
             ))
         }
 
-        // ssh-keygen finds which hashed lines belong to names we already know.
-        let hashed = entries.filter(\.isHashed)
-        snapshot.hashedTotal = hashed.count
-        var hashedLines: [String: Set<Int>] = [:]
-        if !hashed.isEmpty {
-            let names = servers.flatMap(Self.lookupNames).removingDuplicates()
-            let found = await mapConcurrently(names, limit: 8) { name in
-                (name, await HostKeyTool(paths: paths).lines(matching: name, in: paths.knownHosts))
-            }
-            hashedLines = Dictionary(found, uniquingKeysWith: { $0.union($1) })
-            let matched = hashedLines.values.reduce(into: Set<Int>()) { $0.formUnion($1) }
-            snapshot.hashedUnmatched = hashed.count { !matched.contains($0.line) }
-        }
         for index in servers.indices {
             let names = Self.lookupNames(servers[index])
-            let lines = names.reduce(into: Set<Int>()) { $0.formUnion(hashedLines[$1] ?? []) }
-            servers[index].keys = entries.filter { entry in
-                entry.isHashed ? lines.contains(entry.line) : names.contains { entry.matches($0) }
-            }
+            servers[index].keys = entries.filter { entry in names.contains { entry.matches($0) } }
             servers[index].otherNames = servers[index].otherNames.removingDuplicates()
         }
 
@@ -185,6 +184,28 @@ public struct CatalogLoader: Sendable {
         let problems = servers.compactMap(\.problem)
         if let first = problems.first, problems.count == servers.count { snapshot.problems.append(first) }
         snapshot.servers = servers
+        snapshot.entries = entries
+        snapshot.hashedTotal = entries.count(where: \.isHashed)
+        return snapshot
+    }
+
+    /// Asks ssh-keygen which hashed lines belong to names we already know.
+    public func matchHashedEntries(in snapshot: CatalogSnapshot) async -> CatalogSnapshot {
+        guard snapshot.hashedTotal > 0 else { return snapshot }
+        var snapshot = snapshot
+        let names = snapshot.servers.flatMap(Self.lookupNames).removingDuplicates()
+        let found = await mapConcurrently(names, limit: 8) { name in
+            await HostKeyTool(paths: paths).lines(matching: name, in: paths.knownHosts)
+        }
+        let linesByName = Dictionary(zip(names, found), uniquingKeysWith: { $0.union($1) })
+        let hashed = snapshot.entries.filter(\.isHashed)
+        var matched = Set<Int>()
+        for index in snapshot.servers.indices {
+            let lines = Self.lookupNames(snapshot.servers[index]).reduce(into: Set<Int>()) { $0.formUnion(linesByName[$1] ?? []) }
+            snapshot.servers[index].keys += hashed.filter { lines.contains($0.line) }
+            matched.formUnion(lines)
+        }
+        snapshot.hashedUnmatched = hashed.count { !matched.contains($0.line) }
         return snapshot
     }
 

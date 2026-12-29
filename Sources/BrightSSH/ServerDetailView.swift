@@ -21,14 +21,14 @@ struct ServerDetailView: View {
             LinearGradient(colors: [status.state.colour.opacity(0.16), .clear], startPoint: .top, endPoint: .bottom)
                 .frame(height: 220).ignoresSafeArea()
         }
-        .navigationTitle(server.name)
+        .navigationTitle(server.displayName)
     }
 
     private func header(_ status: ServerStatus) -> some View {
         HStack(alignment: .top, spacing: 16) {
             StatusBadge(status: status, size: 40)
             VStack(alignment: .leading, spacing: 4) {
-                Text(server.name).font(.largeTitle.bold()).textSelection(.enabled)
+                Text(server.displayName).font(.largeTitle.bold()).textSelection(.enabled)
                 Text(status.explanation).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 if model.isChecking(server) { Text("Checking now…").font(.caption).foregroundStyle(.secondary) }
             }
@@ -46,7 +46,9 @@ struct ServerDetailView: View {
                 row("Port", String(resolved.port))
                 row("Username", resolved.user)
                 if let route = resolved.indirectRoute { row("Route", "Through \(route)") }
-                if !server.otherNames.isEmpty { row("Also known as", server.otherNames.joined(separator: ", ")) }
+                // The host and port are already shown above.
+                let names = server.otherNames.map(Server.displayName).filter { ![resolved.hostname, resolved.endpoint.description].contains($0) }
+                if !names.isEmpty { row("Also known as", names.joined(separator: ", ")) }
                 row("Source", source)
             }
         } else {

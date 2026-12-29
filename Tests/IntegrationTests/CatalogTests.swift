@@ -145,6 +145,8 @@ private func key(_ name: String) -> String { "ssh-ed25519 " + Data("key-\(name)"
         guard case .connected = await probe.probe(Endpoint(host: "127.0.0.1", port: server.port), timeout: 5) else {
             Issue.record("expected a connection"); return
         }
+        #expect(await SharedProber.resolve("localhost") != nil)
+        #expect(await SharedProber.resolve("nope.invalid") == nil)
         server.stop()
         #expect(await probe.probe(Endpoint(host: "127.0.0.1", port: server.port), timeout: 5) == .refused)
         #expect(await probe.probe(Endpoint(host: "nope.invalid", port: 22), timeout: 5) == .nameNotFound)

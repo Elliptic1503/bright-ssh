@@ -16,8 +16,12 @@ struct SidebarView: View {
                         ServerRow(server: server, status: model.status(of: server))
                             .draggable(server.id)
                     }
+                    // A drop anywhere among a group's rows counts, not only on its title.
+                    .dropDestination(for: String.self) { ids, _ in move(ids, to: section.kind) }
                     if section.servers.isEmpty {
                         Text("Drag servers here").font(.callout).foregroundStyle(.tertiary)
+                            .frame(maxWidth: .infinity, alignment: .leading).contentShape(.rect)
+                            .dropDestination(for: String.self) { ids, _ in move(ids, to: section.kind) }
                     }
                 } header: {
                     header(section)
@@ -31,7 +35,7 @@ struct SidebarView: View {
         }
         .searchable(text: $model.search, placement: .sidebar, prompt: "Search")
         .overlay { emptyState(sections) }
-        .safeAreaInset(edge: .bottom, spacing: 0) { SidebarFooter() }
+        .safeAreaBar(edge: .bottom, spacing: 0) { SidebarFooter() }
         .alert("Rename Group", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
             TextField("Name", text: Binding(get: { renaming?.name ?? "" }, set: { renaming?.name = $0 }))
             Button("Rename") { if let renaming { model.renameGroup(renaming.id, to: renaming.name) } }
@@ -61,15 +65,21 @@ struct SidebarView: View {
                     Button("Rename…") { renaming = (id, section.title) }
                     Button("Delete Group", role: .destructive) { model.deleteGroup(id) }
                 }
-                .dropDestination(for: String.self) { ids, _ in move(ids, to: id) } isTargeted: { dropTarget = $0 ? section.kind : nil }
+                .dropDestination(for: String.self) { ids, _ in move(ids, to: section.kind) } isTargeted: { dropTarget = $0 ? section.kind : nil }
         case .ungrouped:
-            title.dropDestination(for: String.self) { ids, _ in move(ids, to: nil) } isTargeted: { dropTarget = $0 ? section.kind : nil }
+            title.dropDestination(for: String.self) { ids, _ in move(ids, to: section.kind) } isTargeted: { dropTarget = $0 ? section.kind : nil }
         case .hidden:
             title
         }
     }
 
-    private func move(_ ids: [String], to group: UUID?) -> Bool {
+    @discardableResult private func move(_ ids: [String], to section: AppModel.Section.Kind) -> Bool {
+        let group: UUID?
+        switch section {
+        case .group(let id): group = id
+        case .ungrouped: group = nil
+        case .hidden: return false
+        }
         let known = ids.filter { model.server($0) != nil }
         known.forEach { model.move($0, toGroup: group) }
         return !known.isEmpty
@@ -108,7 +118,7 @@ struct ServerRow: View {
         HStack(spacing: 8) {
             StatusBadge(status: status)
             VStack(alignment: .leading, spacing: 1) {
-                Text(server.name).lineLimit(1).truncationMode(.middle)
+                Text(server.displayName).lineLimit(1).truncationMode(.middle)
                 if let subtitle {
                     Text(subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
                 }
@@ -137,6 +147,7 @@ struct SidebarFooter: View {
 
     var body: some View {
         let snapshot = model.snapshot
+        let matched = snapshot.hashedTotal - snapshot.hashedUnmatched
         VStack(alignment: .leading, spacing: 6) {
             ForEach(snapshot.problems, id: \.self) { problem in
                 Label(problem, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange).lineLimit(4).textSelection(.enabled)
@@ -149,7 +160,7 @@ struct SidebarFooter: View {
                 .popover(isPresented: $explainsHashes) {
                     Text("""
                     known_hosts has \(snapshot.hashedTotal) hashed \(snapshot.hashedTotal == 1 ? "entry" : "entries"). ssh scrambled the names in them on purpose, \
-                    so they can't be listed. \(snapshot.hashedTotal - snapshot.hashedUnmatched) matched servers you already have here.
+                    so they can't be listed.\(matched > 0 ? " \(matched) matched servers you already have here." : "")
 
                     Add a server with Quick Connect and its hashed keys will be recognised.
                     """).frame(width: 300).padding()

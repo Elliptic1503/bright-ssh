@@ -10,6 +10,12 @@ struct HostKeysCard: View {
 
     private var plainKeys: [KnownHostEntry] { server.keys.filter { $0.marker == nil } }
 
+    /// The warning has its own button for removing the old key.
+    private var showsChangedKey: Bool {
+        if case .success(.changed) = comparison { return true }
+        return false
+    }
+
     var body: some View {
         Card("Host keys", symbol: "key.horizontal") {
             if server.keys.isEmpty {
@@ -27,10 +33,10 @@ struct HostKeysCard: View {
                     .help("Asks the server for its current key without logging in")
                 if isComparing { ProgressView().controlSize(.small) }
                 Spacer()
-                if !plainKeys.isEmpty { Button("Remove Stored Keys…", role: .destructive) { confirmsRemoval = true } }
+                if !plainKeys.isEmpty, !showsChangedKey { Button("Remove Stored Keys…", role: .destructive) { confirmsRemoval = true } }
             }
         }
-        .confirmationDialog("Remove the stored keys for \(server.name)?", isPresented: $confirmsRemoval) {
+        .confirmationDialog("Remove the stored keys for \(server.displayName)?", isPresented: $confirmsRemoval) {
             Button("Remove", role: .destructive) { remove() }
         } message: {
             Text("""

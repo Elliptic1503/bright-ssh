@@ -117,10 +117,74 @@ public protocol TCPProbing: Sendable {
     func probe(_ endpoint: Endpoint, timeout: TimeInterval) async -> ProbeOutcome
 }
 
-/// Checks each endpoint on a timer. Rows that share an endpoint share one check.
-public actor OnlineMonitor {
+/// Makes sure one machine gets one check, however many names it has in the list.
+/// Otherwise five names for one server would add up to a fail2ban ban.
+actor SharedProber {
+    struct Result { let outcome: ProbeOutcome, date: Date }
     private let prober: any TCPProbing
+    private let addressOf: @Sendable (String) async -> String?
+    private var running: [Endpoint: Task<Result, Never>] = [:]
+    private var answered: [Endpoint: Result] = [:]
+
+    init(prober: any TCPProbing, addressOf: @escaping @Sendable (String) async -> String?) {
+        self.prober = prober
+        self.addressOf = addressOf
+    }
+
+    /// Uses an answer from the same address if it's newer than `reuse` seconds. Failures are always checked again.
+    func probe(_ endpoint: Endpoint, timeout: TimeInterval, reuse: TimeInterval) async -> Result {
+        let machine = Endpoint(host: await addressOf(endpoint.host) ?? endpoint.host, port: endpoint.port)
+        if let task = running[machine] { return await task.value }
+        if let last = answered[machine], last.date.timeIntervalSinceNow > -reuse { return last }
+        let task = Task { [prober] in Result(outcome: await prober.probe(endpoint, timeout: timeout), date: .now) }
+        running[machine] = task
+        let result = await task.value
+        running[machine] = nil
+        if case .connected = result.outcome { answered[machine] = result } else { answered[machine] = nil }
+        return result
+    }
+
+    /// The first address a name resolves to. Gives up quickly, because the check itself looks the name up again.
+    static func resolve(_ host: String) async -> String? {
+        await withCheckedContinuation { continuation in
+            let once = Once(continuation)
+            DispatchQueue.global().async {
+                var hints = addrinfo(), list: UnsafeMutablePointer<addrinfo>?
+                hints.ai_socktype = SOCK_STREAM
+                guard getaddrinfo(host, nil, &hints, &list) == 0, let first = list else { return once.finish(nil) }
+                defer { freeaddrinfo(list) }
+                var name = [CChar](repeating: 0, count: Int(NI_MAXHOST))
+                let status = getnameinfo(first.pointee.ai_addr, first.pointee.ai_addrlen, &name, socklen_t(name.count), nil, 0, NI_NUMERICHOST)
+                once.finish(status == 0 ? String(decoding: name.prefix { $0 != 0 }.map(UInt8.init(bitPattern:)), as: UTF8.self) : nil)
+            }
+            DispatchQueue.global().asyncAfter(deadline: .now() + 3) { once.finish(nil) }
+        }
+    }
+}
+
+/// Resumes a continuation the first time only.
+final class Once<Value: Sendable>: @unchecked Sendable {
+    private let lock = NSLock()
+    private var continuation: CheckedContinuation<Value, Never>?
+    private let cleanUp: () -> Void
+    init(_ continuation: CheckedContinuation<Value, Never>, cleanUp: @escaping () -> Void = {}) {
+        self.continuation = continuation
+        self.cleanUp = cleanUp
+    }
+    func finish(_ value: Value) {
+        let waiting = lock.withLock { defer { continuation = nil }; return continuation }
+        guard let waiting else { return }
+        cleanUp()
+        waiting.resume(returning: value)
+    }
+}
+
+/// Checks each endpoint on a timer. Names that lead to the same machine share one check.
+public actor OnlineMonitor {
+    private let prober: SharedProber
     private var schedule: CheckSchedule
+    /// Checks the user asked for, which shouldn't be answered from memory.
+    private var requested: Set<Endpoint> = []
     private var reports: [Endpoint: CheckReport] = [:]
     private var asleep = false
     private var networkAvailable = true
@@ -131,11 +195,15 @@ public actor OnlineMonitor {
     public nonisolated let updates: AsyncStream<[Endpoint: CheckReport]>
     private let timeout: TimeInterval
     private let confirmDelay: TimeInterval
+    /// A second click straight after a check gets the same answer.
+    private let manualReuse: TimeInterval
 
-    public init(prober: any TCPProbing = NetworkProbe(), interval: TimeInterval, timeout: TimeInterval = 8, confirmDelay: TimeInterval = 3) {
-        self.prober = prober
+    public init(prober: any TCPProbing = NetworkProbe(), interval: TimeInterval, timeout: TimeInterval = 8, confirmDelay: TimeInterval = 3,
+                manualReuse: TimeInterval = 3, addressOf: (@Sendable (String) async -> String?)? = nil) {
+        self.prober = SharedProber(prober: prober, addressOf: addressOf ?? SharedProber.resolve)
         self.timeout = timeout
         self.confirmDelay = confirmDelay
+        self.manualReuse = manualReuse
         schedule = CheckSchedule(interval: interval)
         (updates, continuation) = AsyncStream.makeStream(bufferingPolicy: .bufferingNewest(1))
     }
@@ -159,6 +227,7 @@ public actor OnlineMonitor {
     }
 
     public func checkNow(_ endpoints: Set<Endpoint>) {
+        requested.formUnion(endpoints)
         schedule.checkSoon(endpoints, now: .now)
         tick()
     }
@@ -215,15 +284,17 @@ public actor OnlineMonitor {
     }
 
     private func check(_ endpoint: Endpoint, generation started: Int) async {
-        var outcome = await prober.probe(endpoint, timeout: timeout)
-        if outcome.saysOffline, case .connected = reports[endpoint]?.outcome {
+        // Half the interval keeps one machine to a handful of contacts in any ten minutes.
+        let reuse = requested.remove(endpoint) == nil ? schedule.interval / 2 : manualReuse
+        var result = await prober.probe(endpoint, timeout: timeout, reuse: reuse)
+        if result.outcome.saysOffline, case .connected = reports[endpoint]?.outcome {
             // One dropped packet shouldn't turn a server red.
             try? await Task.sleep(for: .seconds(confirmDelay))
-            outcome = await prober.probe(endpoint, timeout: timeout)
+            result = await prober.probe(endpoint, timeout: timeout, reuse: 0)
         }
-        schedule.finish(endpoint, outcome: outcome, now: .now) { .random(in: 0...1) }
+        schedule.finish(endpoint, outcome: result.outcome, now: .now) { .random(in: 0...1) }
         if started == generation {
-            if schedule.due[endpoint] != nil { reports[endpoint] = CheckReport(outcome: outcome, checkedAt: .now) }
+            if schedule.due[endpoint] != nil { reports[endpoint] = CheckReport(outcome: result.outcome, checkedAt: result.date) }
         } else {
             reports[endpoint]?.isChecking = false
             schedule.checkSoon([endpoint], now: .now, spread: 5) { .random(in: 0...1) }
@@ -275,22 +346,6 @@ public struct NetworkProbe: TCPProbing {
         case .posix(let code): .unreachable(String(cString: strerror(code.rawValue)).lowercased())
         case .dns: .nameNotFound
         default: .unreachable(error.localizedDescription)
-        }
-    }
-
-    private final class Once: @unchecked Sendable {
-        private let lock = NSLock()
-        private var continuation: CheckedContinuation<ProbeOutcome, Never>?
-        private let cleanUp: () -> Void
-        init(_ continuation: CheckedContinuation<ProbeOutcome, Never>, cleanUp: @escaping () -> Void) {
-            self.continuation = continuation
-            self.cleanUp = cleanUp
-        }
-        func finish(_ outcome: ProbeOutcome) {
-            let waiting = lock.withLock { defer { continuation = nil }; return continuation }
-            guard let waiting else { return }
-            cleanUp()
-            waiting.resume(returning: outcome)
         }
     }
 }

@@ -4,7 +4,11 @@ public struct Endpoint: Hashable, Sendable, CustomStringConvertible {
     public let host: String
     public let port: Int
     public init(host: String, port: Int) { self.host = host.lowercased(); self.port = port }
-    public var description: String { HostToken(host: host, port: port).text }
+    /// Reads naturally, unlike the "[host]:port" form that known_hosts needs. IPv6 keeps its brackets.
+    public var description: String {
+        guard port != 22 else { return host }
+        return host.contains(":") ? "[\(host)]:\(port)" : "\(host):\(port)"
+    }
 }
 
 /// The settings ssh would really use for a host, as printed by `ssh -G`.
