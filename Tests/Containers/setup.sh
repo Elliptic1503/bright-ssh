@@ -14,6 +14,8 @@ PermitRootLogin no
 PasswordAuthentication yes
 KbdInteractiveAuthentication no
 PerSourcePenalties no
+# The tests log in many times at once.
+MaxStartups 100
 Subsystem sftp internal-sftp
 LogLevel VERBOSE
 Match LocalPort 2222

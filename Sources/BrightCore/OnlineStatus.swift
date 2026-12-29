@@ -33,9 +33,17 @@ public enum ServerState: String, Sendable, CaseIterable {
 }
 
 public struct ServerStatus: Hashable, Sendable {
+    /// Something that was learned, and when.
+    public struct Evidence: Hashable, Sendable {
+        public let text: String
+        public let date: Date?
+    }
+
     public var state: ServerState
     public var evidence: String
     public var checkedAt: Date?
+    /// What the other kind of check found: the login check next to the online check, or the other way round.
+    public var also: Evidence?
 
     public init(state: ServerState, evidence: String, checkedAt: Date? = nil) {
         self.state = state
@@ -43,23 +51,45 @@ public struct ServerStatus: Hashable, Sendable {
         self.checkedAt = checkedAt
     }
 
-    public init(server: Server, report: CheckReport?) {
+    public init(server: Server, report: CheckReport?, login: LoginReport? = nil) {
         guard let resolved = server.resolved else {
             self.init(state: .unknown, evidence: server.problem ?? "Reading the ssh settings.")
             return
         }
-        if let route = resolved.indirectRoute {
-            self.init(state: .unknown, evidence: "Reached through \(route), so a direct check would prove nothing.")
-            return
+        let route = resolved.indirectRoute
+        self = route.map { ServerStatus(state: .unknown, evidence: "Reached through \($0), so a direct check would prove nothing. Login checks can tell.") }
+            ?? Self.online(resolved.endpoint, report)
+        guard let login else { return }
+
+        if let system = login.system, let date = login.loggedInAt {
+            // An online check that failed after the last login is the newer truth.
+            if state == .offline, let checkedAt, checkedAt > date { return }
+            // Without a direct check, a failed login after a good one means we no longer know.
+            if route != nil, let problem = login.problem {
+                self = ServerStatus(state: problem.saysOffline ? .offline : .unknown, evidence: problem.explanation, checkedAt: login.attemptedAt)
+                return
+            }
+            let online = Evidence(text: evidence, date: checkedAt)
+            if case .needed(let reason) = system.reboot {
+                self = ServerStatus(state: .rebootNeeded, evidence: reason, checkedAt: date)
+                if route == nil, online.date != nil { also = online }
+            } else {
+                if state != .online { self = ServerStatus(state: .online, evidence: "The last login check worked.", checkedAt: date) }
+                also = Evidence(text: (system.reboot.isUnknown ? "Can't tell if it needs a reboot. " : "No reboot needed. ") + system.reboot.reason, date: date)
+            }
         }
-        let endpoint = resolved.endpoint
-        guard let report, let outcome = report.outcome else {
-            self.init(state: .unknown, evidence: "Not checked yet.")
-            return
+        if let problem = login.problem {
+            if route != nil, problem.saysOffline { self = ServerStatus(state: .offline, evidence: problem.explanation, checkedAt: login.attemptedAt) }
+            // An unreachable server is already explained by the online check.
+            else if problem.needsUser || route != nil { also = Evidence(text: problem.explanation, date: login.attemptedAt) }
         }
+    }
+
+    private static func online(_ endpoint: Endpoint, _ report: CheckReport?) -> ServerStatus {
+        guard let report, let outcome = report.outcome else { return ServerStatus(state: .unknown, evidence: "Not checked yet.") }
         let (state, evidence): (ServerState, String) = switch outcome {
         case .connected(let ms): (.online, "Port \(endpoint.port) answered in \(ms) ms.")
-        case .inUse: (.online, "A terminal here is connected and heard from it.")
+        case .inUse: (.online, "Bright SSH is connected to it and heard from it.")
         case .refused: (.offline, "The machine refused the connection on port \(endpoint.port).")
         case .timedOut: (.offline, "No answer from \(endpoint) in time.")
         case .unreachable(let reason): (.offline, "Can't reach \(endpoint): \(reason).")
@@ -68,7 +98,7 @@ public struct ServerStatus: Hashable, Sendable {
             (.unknown, "macOS is blocking Bright SSH from your local network. Allow it in System Settings > Privacy & Security > Local Network.")
         case .macOffline: (.unknown, "This Mac has no network connection.")
         }
-        self.init(state: state, evidence: evidence, checkedAt: report.checkedAt)
+        return ServerStatus(state: state, evidence: evidence, checkedAt: report.checkedAt)
     }
 }
 
@@ -81,45 +111,52 @@ public struct CheckReport: Hashable, Sendable {
     }
 }
 
+typealias CheckSchedule = Schedule<Endpoint>
+
 /// Decides who is checked when. Pure, so the timing rules can be tested without waiting.
-struct CheckSchedule {
+struct Schedule<Key: Hashable & Sendable> {
     var interval: TimeInterval
     /// Spreads checks out so servers aren't all contacted at the same moment.
     var jitter = 0.15
     var limit = 8
-    private(set) var due: [Endpoint: Date] = [:]
-    private(set) var running: Set<Endpoint> = []
+    private(set) var due: [Key: Date] = [:]
+    private(set) var running: Set<Key> = []
 
-    init(interval: TimeInterval) { self.interval = interval }
+    init(interval: TimeInterval, limit: Int = 8) { self.interval = interval; self.limit = limit }
 
-    mutating func sync(_ endpoints: Set<Endpoint>, now: Date, random: () -> Double) {
-        due = due.filter { endpoints.contains($0.key) }
-        for endpoint in endpoints where due[endpoint] == nil { due[endpoint] = now.addingTimeInterval(random() * 1.5) }
+    mutating func sync(_ keys: Set<Key>, now: Date, spread: TimeInterval = 1.5, random: () -> Double) {
+        due = due.filter { keys.contains($0.key) }
+        for key in keys where due[key] == nil { due[key] = now.addingTimeInterval(random() * spread) }
     }
 
-    mutating func start(now: Date) -> [Endpoint] {
+    mutating func start(now: Date) -> [Key] {
         let ready = due.filter { $0.value <= now && !running.contains($0.key) }
             .sorted { $0.value < $1.value }.prefix(max(0, limit - running.count)).map(\.key)
         running.formUnion(ready)
         return Array(ready)
     }
 
-    mutating func finish(_ endpoint: Endpoint, outcome: ProbeOutcome, now: Date, random: () -> Double) {
-        running.remove(endpoint)
-        guard due[endpoint] != nil else { return }
-        // A blocked check never left this Mac, so trying again soon costs the server nothing.
-        let wait = outcome == .localNetworkBlocked ? min(20, interval) : interval
-        due[endpoint] = now.addingTimeInterval(wait * (1 + jitter * (2 * random() - 1)))
+    mutating func finish(_ key: Key, wait: TimeInterval, now: Date, random: () -> Double) {
+        running.remove(key)
+        guard due[key] != nil else { return }
+        due[key] = now.addingTimeInterval(wait * (1 + jitter * (2 * random() - 1)))
     }
 
-    mutating func checkSoon(_ endpoints: some Sequence<Endpoint>, now: Date, spread: TimeInterval = 0, random: () -> Double = { 0 }) {
-        for endpoint in endpoints where due[endpoint] != nil { due[endpoint] = now.addingTimeInterval(spread * random()) }
+    mutating func checkSoon(_ keys: some Sequence<Key>, now: Date, spread: TimeInterval = 0, random: () -> Double = { 0 }) {
+        for key in keys where due[key] != nil { due[key] = now.addingTimeInterval(spread * random()) }
     }
 
     /// When the next check is due, or nil if a free slot has to come first.
     func nextWake() -> Date? {
         guard running.count < limit else { return nil }
         return due.filter { !running.contains($0.key) }.values.min()
+    }
+}
+
+extension Schedule where Key == Endpoint {
+    mutating func finish(_ endpoint: Endpoint, outcome: ProbeOutcome, now: Date, random: () -> Double) {
+        // A blocked check never left this Mac, so trying again soon costs the server nothing.
+        finish(endpoint, wait: outcome == .localNetworkBlocked ? min(20, interval) : interval, now: now, random: random)
     }
 }
 

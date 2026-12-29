@@ -26,4 +26,6 @@ for system in "${systems[@]}"; do
 done > "$work/servers"
 cat "$work/servers" | cut -d' ' -f1-3
 
-BRIGHT_SSH_CONTAINERS="$work" swift test --filter ContainerTests "$@"
+# Colima's port forwarding loses about 1 connection in 250, so a test that fails gets two more tries.
+# The failure is still shown.
+BRIGHT_SSH_CONTAINERS="$work" swift test --filter ContainerTests --maximum-repetitions 3 --repeat-until pass "$@"

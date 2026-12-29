@@ -28,4 +28,23 @@ public struct SSHPaths: Sendable, Hashable {
                 "-o", "UserKnownHostsFile=\"\(knownHosts)\"",
                 "-o", "GlobalKnownHostsFile=/dev/null"]
     }
+
+    /// For logins behind a jump host with nobody there to answer. ssh starts another ssh for the jump host and tells
+    /// it little more than which config to read, so what matters has to be in there. Otherwise that second ssh
+    /// would send empty passwords to the jump host, which count as failed logins.
+    func unattendedArguments(writingConfigTo file: String) throws -> [String] {
+        let text = """
+        BatchMode yes
+        NumberOfPasswordPrompts 1
+        StrictHostKeyChecking yes
+        UpdateHostKeys no
+        ConnectTimeout 15
+        Include "\(config)"
+        \(isOverride ? "" : "Match all\nInclude /etc/ssh/ssh_config\n")
+        """
+        guard FileManager.default.createFile(atPath: file, contents: Data(text.utf8), attributes: [.posixPermissions: 0o600]) else {
+            throw FileChangeError.failed("write \(file)", String(cString: strerror(errno)))
+        }
+        return ["-F", file] + arguments.dropFirst(2)
+    }
 }

@@ -6,8 +6,11 @@ final class LocalSSHD {
     let folder: String
     let port: Int
     private let process = Process()
+    /// It can't check them, but it does count them.
+    private let asksForPasswords: Bool
 
-    init() throws {
+    init(asksForPasswords: Bool = false) throws {
+        self.asksForPasswords = asksForPasswords
         // Short, because it also holds control sockets.
         folder = NSTemporaryDirectory() + "bsshd-" + UUID().uuidString.prefix(6)
         try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
@@ -48,7 +51,7 @@ final class LocalSSHD {
         AuthorizedKeysFile \(folder)/authorized_keys
         StrictModes no
         UsePAM no
-        PasswordAuthentication no
+        PasswordAuthentication \(asksForPasswords ? "yes" : "no")
         KbdInteractiveAuthentication no
         Subsystem sftp internal-sftp
         LogLevel VERBOSE

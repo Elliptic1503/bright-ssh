@@ -85,7 +85,7 @@ struct Container: Sendable, CustomTestStringConvertible {
 
     @Test(arguments: Container.all) func withoutASavedPasswordSshAsksAsUsual(container: Container) async throws {
         let pane = try await Pane(settings(port: container.port), known: known(container), saved: nil)
-        #expect(await pane.process.waitFor("alice@127.0.0.1's password: "))
+        #expect(await pane.process.waitFor("alice@127.0.0.1's password: "), "\(pane.process.describe)")
         try await Task.sleep(for: .milliseconds(300))
         #expect(!pane.isLoggedIn, "waiting for a password isn't being logged in")
         pane.process.type(password + "\n")
@@ -143,5 +143,131 @@ struct Container: Sendable, CustomTestStringConvertible {
         #expect(await pane.process.exitStatus() == 255)
         let lines = pane.process.output.components(separatedBy: .newlines)
         #expect(PaneEnding(status: 255, loggedIn: false, lines: lines, user: "alice", host: "127.0.0.1") == .hostKeyNotAccepted)
+    }
+
+    // MARK: Background connections
+
+    /// A folder with a config and known_hosts, and a pool that uses them.
+    private final class Background {
+        let folder: String
+        let pool: ConnectionPool
+        let askpass: AskpassServerBox
+        let target: SSHTarget
+        private let lookups = Locked(0)
+        var passwordLookups: Int { lookups.value }
+
+        init(_ settings: String, known: [String], saved: String? = nil, name: String = "box") throws {
+            folder = NSTemporaryDirectory() + "bssh-bg-" + UUID().uuidString.prefix(8)
+            try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+            let paths = SSHPaths.override(folder)
+            let isolation = "\nHost *\n  UserKnownHostsFile \"\(paths.knownHosts)\"\n  GlobalKnownHostsFile /dev/null\n"
+            try Data((settings + isolation).utf8).write(to: URL(fileURLWithPath: paths.config))
+            try Data((known.joined(separator: "\n") + "\n").utf8).write(to: URL(fileURLWithPath: paths.knownHosts))
+            askpass = try makeAskpassServer()
+            target = try SSHTarget(host: name)
+            let sockets = try SocketFolder.prepare()
+            let passwords: ConnectionPool.Passwords = { [lookups] _ in
+                guard let saved else { return nil }
+                return { lookups.value += 1; return saved }
+            }
+            pool = ConnectionPool(paths: paths, askpass: askpass.server, idleSeconds: 5,
+                                  newSocket: { "\(sockets)/\(getpid())-b\(UUID().uuidString.prefix(6))" }, passwords: passwords)
+        }
+        deinit { try? FileManager.default.removeItem(atPath: folder) }
+    }
+
+    private func withKey(port: Int) -> String {
+        "Host box\n  HostName 127.0.0.1\n  Port \(port)\n  User alice\n  IdentityAgent none\n  IdentityFile \"\(folder)/key\"\n  IdentitiesOnly yes\n"
+    }
+
+    @Test(arguments: Container.all) func loginCheckReadsTheSystem(container: Container) async throws {
+        let background = try Background(withKey(port: container.port), known: known(container))
+        let report = try await background.pool.check(background.target)
+        #expect(report.isLinux && report.name.lowercased().contains(container.system) && !report.kernel.isEmpty)
+        // The first two say it's a container. Rocky has no tool for it in this image, so it says the same.
+        #expect(report.reboot.isUnknown && report.reboot.reason.contains("container"), "\(report.reboot)")
+        #expect(try await background.pool.run("ls -d /var/tmp/dnf-* 2>/dev/null | wc -l\n", on: background.target).trimmingCharacters(in: .whitespacesAndNewlines) == "0",
+                "nothing is left on the server")
+        await background.pool.closeAll()
+    }
+
+    @Test(arguments: Container.all) func liveNumbersAddUpAndStop(container: Container) async throws {
+        let background = try Background(withKey(port: container.port), known: known(container))
+        let pool = background.pool, target = background.target
+        var frames: [StatsFrame] = []
+        for await update in pool.stats(for: target, every: 0.3) {
+            if case .frame(let frame) = update { frames.append(frame) }
+            if frames.count == 4 { break }
+        }
+        let last = try #require(frames.last)
+        #expect(last.uptime > frames[0].uptime && !last.cores.isEmpty && (0...1).contains(last.cpu))
+        #expect(last.memory.total > 1e8 && last.memory.used < last.memory.total && last.load.count == 3)
+        #expect(last.disks.map(\.mount) == ["/"] && last.disks[0].space.total > 1e9)
+        #expect(frames.contains { $0.download > 0 }, "the samples themselves are traffic")
+        // The loop ends with the stream. Every shell of one connection has the same parent on the server.
+        let shells = "n=0; for f in /proc/[0-9]*/stat; do read -r id name state parent rest <$f && [ \"$parent\" = \"$PPID\" ] && n=$((n+1)); done 2>/dev/null; echo $n\n"
+        try await Task.sleep(for: .milliseconds(500))
+        #expect(try await pool.run(shells, on: target) == "1\n", "only the shell that's counting")
+        await pool.closeAll()
+    }
+
+    @Test(arguments: Container.all, [false, true]) func savedPasswordWorksInTheBackground(container: Container, pam: Bool) async throws {
+        let background = try Background(settings(port: pam ? container.pamPort : container.port), known: known(container), saved: password)
+        #expect(try await background.pool.run("id -un\n", on: background.target) == "alice\n")
+        #expect(background.passwordLookups == 1)
+        await background.pool.closeAll()
+    }
+
+    @Test(arguments: Container.all, [false, true]) func wrongPasswordIsTriedOnceInTheBackground(container: Container, pam: Bool) async throws {
+        let background = try Background(settings(port: pam ? container.pamPort : container.port), known: known(container), saved: "not-it")
+        for _ in 0..<3 {
+            await #expect(throws: LoginProblem.refused(login: "alice@127.0.0.1")) { try await background.pool.run("true\n", on: background.target) }
+        }
+        #expect(background.passwordLookups == 1)
+    }
+
+    @Test func loginCheckReachesBehindAJumpHost() async throws {
+        let jump = Container.all[0], end = Container.all[1]
+        func text(_ host: String, port: Int = 22) -> String {
+            """
+            Host box
+              HostName \(host)
+              Port \(port)
+              ProxyJump jump
+            Host jump
+              HostName 127.0.0.1
+              Port \(jump.port)
+            Host *
+              User alice
+              IdentityAgent none
+              IdentityFile "\(folder)/key"
+              IdentitiesOnly yes
+            """
+        }
+        let background = try Background(text(end.system), known: known(jump) + ["\(end.system) \(end.hostKey)"])
+        #expect(try await background.pool.check(background.target).name.contains("Ubuntu"))
+        await background.pool.closeAll()
+        // Nothing listens there, and the jump host says so.
+        let nobody = try Background(text("127.0.0.1", port: 9), known: known(jump))
+        do { _ = try await nobody.pool.check(nobody.target); Issue.record("it can't have worked") } catch let problem as LoginProblem {
+            #expect(problem.saysOffline, "\(problem)")
+        }
+    }
+
+    /// Closing the background connection must not touch a terminal, and the other way round.
+    @Test func terminalsAndTheBackgroundAreIndependent() async throws {
+        let container = Container.all[0]
+        let pane = try await Pane(withKey(port: container.port), known: known(container), saved: nil)
+        let background = try Background(withKey(port: container.port), known: known(container))
+        #expect(await pane.waitForLogin())
+        _ = try await background.pool.run("true\n", on: background.target)
+        await background.pool.closeAll()
+        pane.process.type("echo still-$((40+2))\n")
+        #expect(await pane.process.waitFor("still-42"))
+        _ = try await background.pool.run("true\n", on: background.target)
+        pane.process.type("exit\n")
+        #expect(await pane.process.exitStatus() == 0)
+        #expect(try await background.pool.run("echo fine\n", on: background.target) == "fine\n")
+        await background.pool.closeAll()
     }
 }

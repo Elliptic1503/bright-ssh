@@ -83,7 +83,9 @@ public struct HostKeyTool: Sendable {
         defer { try? FileManager.default.removeItem(at: folder) }
         let file = folder.appending(path: "offered").path
 
-        let base = paths.isOverride ? Array(paths.arguments.prefix(2)) : []
+        // Only the config: the known_hosts file is replaced below.
+        let base = server.resolved?.indirectRoute != nil ? Array(try paths.unattendedArguments(writingConfigTo: folder.appending(path: "config").path).prefix(2))
+            : paths.isOverride ? Array(paths.arguments.prefix(2)) : []
         let algorithms = await keyAlgorithms(preferring: server.keys.filter { $0.marker == nil }.map(\.keyType))
         let result = try await ToolRunner.run(SSHPaths.ssh, base + [
             "-T", "-o", "UserKnownHostsFile=\"\(file)\"", "-o", "GlobalKnownHostsFile=/dev/null",

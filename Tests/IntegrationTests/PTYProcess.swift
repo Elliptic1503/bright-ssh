@@ -60,6 +60,11 @@ final class PTYProcess: @unchecked Sendable {
         return list
     }
 
+    /// For messages about a failed test.
+    var describe: String {
+        let state = lock.withLock { status.map { "ended with \($0)" } ?? "still running as \(pid)" }
+        return "\(state), and showed: \(output.debugDescription)"
+    }
     var output: String { lock.withLock { String(decoding: bytes, as: UTF8.self) } }
     func type(_ text: String) { _ = Array(text.utf8).withUnsafeBytes { write(terminal, $0.baseAddress, $0.count) } }
     func stop() { kill(pid, SIGKILL) }

@@ -13,14 +13,16 @@ public struct ToolResult: Sendable {
 public enum ToolRunner {
     public static func run(
         _ executable: String, _ arguments: [String],
-        environment: [String: String]? = nil, timeout: TimeInterval = 10
+        environment: [String: String]? = nil, input: String? = nil, timeout: TimeInterval = 10,
+        started: (@Sendable (pid_t) -> Void)? = nil
     ) async throws -> ToolResult {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: executable)
         process.arguments = arguments
         if let environment { process.environment = environment }
         let output = Pipe(), errors = Pipe()
-        process.standardInput = FileHandle.nullDevice
+        let inputPipe = input.map { _ in Pipe() }
+        process.standardInput = inputPipe ?? FileHandle.nullDevice
         process.standardOutput = output
         process.standardError = errors
 
@@ -31,6 +33,15 @@ public enum ToolRunner {
                     let exited = DispatchSemaphore(value: 0)
                     process.terminationHandler = { _ in exited.signal() }
                     do { try process.run() } catch { return continuation.resume(throwing: error) }
+                    started?(process.processIdentifier)
+                    if let input, let handle = inputPipe?.fileHandleForWriting {
+                        // A tool that stops early closes its end, which must not take the app with it.
+                        _ = fcntl(handle.fileDescriptor, F_SETNOSIGPIPE, 1)
+                        DispatchQueue.global(qos: .userInitiated).async {
+                            try? handle.write(contentsOf: Data(input.utf8))
+                            try? handle.close()
+                        }
+                    }
                     let timer = DispatchSource.makeTimerSource(queue: .global())
                     timer.schedule(deadline: .now() + timeout)
                     timer.setEventHandler { box.stop(timedOut: true) }

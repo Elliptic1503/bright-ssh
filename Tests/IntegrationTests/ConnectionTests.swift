@@ -1,0 +1,160 @@
+import Foundation
+import Testing
+@testable import BrightCore
+
+/// The shared background connection, against a throwaway sshd on this Mac.
+@Suite struct ConnectionTests {
+    private let sshd: LocalSSHD
+    private let paths: SSHPaths
+    private let box: SSHTarget
+
+    init() throws {
+        sshd = try LocalSSHD()
+        paths = .override(sshd.folder)
+        box = try SSHTarget(host: "box")
+        try sshd.write("known_hosts", "[127.0.0.1]:\(sshd.port) \(sshd.hostKey)\n")
+        try configure()
+    }
+
+    private func configure(key: String = "user_key", _ extra: String = "") throws {
+        try sshd.write("config", """
+        Host box
+          HostName 127.0.0.1
+          Port \(sshd.port)
+          IdentityFile "\(sshd.folder)/\(key)"
+          IdentitiesOnly yes
+          IdentityAgent none
+        \(extra)
+        """)
+    }
+
+    private func pool(idle: Int = 60) throws -> ConnectionPool {
+        let folder = try SocketFolder.prepare()
+        return ConnectionPool(paths: paths, idleSeconds: idle) { "\(folder)/\(getpid())-c\(UUID().uuidString.prefix(6))" }
+    }
+    private var logins: Int { sshd.read("sshd.log").components(separatedBy: "Accepted publickey").count - 1 }
+    private var contacts: Int { sshd.read("sshd.log").components(separatedBy: "Connection from").count - 1 }
+
+    @Test func everyoneSharesOneLogin() async throws {
+        let pool = try pool(), target = box
+        let answers = try await withThrowingTaskGroup(of: String.self) { group in
+            for index in 0..<8 { group.addTask { try await pool.run("echo number \(index)\n", on: target) } }
+            return try await group.reduce(into: Set<String>()) { $0.insert($1) }
+        }
+        #expect(answers == Set((0..<8).map { "number \($0)\n" }))
+        #expect(logins == 1)
+        await pool.closeAll()
+    }
+
+    /// Settings meant for terminals would make a background login fail, or do things nobody asked for.
+    @Test func ignoresWhatOnlyTerminalsNeed() async throws {
+        let marker = sshd.folder + "/local-command-ran"
+        try configure("""
+          LocalForward 127.0.0.1:\(sshd.port) 127.0.0.1:9
+          ExitOnForwardFailure yes
+          RemoteCommand echo wrong
+          RequestTTY force
+          PermitLocalCommand yes
+          LocalCommand touch "\(marker)"
+          ControlMaster auto
+          ControlPath "\(sshd.folder)/own-socket"
+          ControlPersist yes
+        """)
+        let pool = try pool()
+        #expect(try await pool.run("echo right\n", on: box) == "right\n")
+        #expect(!FileManager.default.fileExists(atPath: marker) && !FileManager.default.fileExists(atPath: sshd.folder + "/own-socket"))
+        await pool.closeAll()
+    }
+
+    @Test func leavesWhenIdleAndComesBackWhenNeeded() async throws {
+        let pool = try pool(idle: 1)
+        _ = try await pool.run("true\n", on: box)
+        for _ in 0..<60 where !sshd.read("sshd.log").contains("Disconnected from user") { try await Task.sleep(for: .milliseconds(100)) }
+        #expect(sshd.read("sshd.log").contains("Disconnected from user"))
+        #expect(try await pool.run("echo back\n", on: box) == "back\n")
+        #expect(logins == 2)
+        await pool.closeAll()
+    }
+
+    @Test func oneRefusalStopsEverythingUntilSomeoneRetries() async throws {
+        try LocalSSHD.makeKey(sshd.folder + "/stranger", type: "ed25519")
+        try configure(key: "stranger")
+        let pool = try pool(), login = "\(NSUserName())@127.0.0.1"
+        for _ in 0..<4 { await #expect(throws: LoginProblem.refused(login: login)) { try await pool.run("true\n", on: box) } }
+        #expect(contacts == 1, "only the first one reached the server")
+        try configure()
+        await #expect(throws: LoginProblem.refused(login: login)) { try await pool.run("true\n", on: box) }
+        await pool.allow(box)
+        #expect(try await pool.run("echo in\n", on: box) == "in\n")
+        await pool.closeAll()
+    }
+
+    @Test func neverAcceptsAKeyItself() async throws {
+        let pool = try pool()
+        try sshd.write("known_hosts", "")
+        await #expect(throws: LoginProblem.hostKeyUnknown) { try await pool.run("true\n", on: box) }
+        #expect(sshd.read("known_hosts") == "")
+        try LocalSSHD.makeKey(sshd.folder + "/other", type: "ed25519")
+        let wrong = "[127.0.0.1]:\(sshd.port) " + sshd.read("other.pub").split(separator: " ").prefix(2).joined(separator: " ") + "\n"
+        try sshd.write("known_hosts", wrong)
+        await pool.allow(box)
+        await #expect(throws: LoginProblem.hostKeyChanged) { try await pool.run("true\n", on: box) }
+        #expect(sshd.read("known_hosts") == wrong)
+    }
+
+    @Test func anUnreachableServerMayBeTriedAgain() async throws {
+        sshd.stop()
+        let pool = try pool()
+        do { _ = try await pool.run("true\n", on: box); Issue.record("it can't have worked") } catch let problem as LoginProblem {
+            #expect(!problem.needsUser && problem.explanation.contains("Connection refused"), "\(problem)")
+        }
+    }
+
+    /// macOS has no /proc, which makes this Mac a handy server that isn't Linux.
+    @Test func otherSystemsAreToldApart() async throws {
+        let pool = try pool()
+        let report = try await pool.check(box)
+        #expect(report.system == "Darwin" && report.reboot.isUnknown)
+        var updates: [String] = []
+        for await update in pool.stats(for: box) { if case .unsupported(let system) = update { updates.append(system) } }
+        #expect(updates == ["Darwin"])
+        #expect(logins == 1)
+        await pool.closeAll()
+    }
+
+    /// ssh hands a jump host's ssh almost none of its options, which used to send it three empty passwords.
+    @Test func aJumpHostThatRefusesIsAskedOnceAndGetsNoPasswords() async throws {
+        let gate = try LocalSSHD(asksForPasswords: true)
+        try LocalSSHD.makeKey(sshd.folder + "/stranger", type: "ed25519")
+        try sshd.write("config", """
+        Host box
+          HostName 127.0.0.1
+          Port \(sshd.port)
+          ProxyJump gate
+        Host gate
+          HostName 127.0.0.1
+          Port \(gate.port)
+        Host *
+          IdentityFile "\(sshd.folder)/stranger"
+          IdentitiesOnly yes
+          IdentityAgent none
+          UserKnownHostsFile "\(sshd.folder)/known_hosts"
+          GlobalKnownHostsFile /dev/null
+        """)
+        try sshd.write("known_hosts", "[127.0.0.1]:\(sshd.port) \(sshd.hostKey)\n[127.0.0.1]:\(gate.port) \(gate.hostKey)\n")
+        let pool = try pool()
+        for _ in 0..<3 {
+            await #expect(throws: LoginProblem.refused(login: "\(NSUserName())@127.0.0.1")) { try await pool.run("true\n", on: box) }
+        }
+        func count(_ text: String) -> Int { gate.read("sshd.log").components(separatedBy: text).count - 1 }
+        #expect(count("Connection from") == 1)
+        #expect(count("Failed password") == 0)
+
+        // Asking for a host key goes the same way.
+        let resolved = try await SSHResolver(paths: paths).resolve(box).get()
+        let server = Server(id: "box", name: "box", otherNames: [], target: box, resolved: resolved, origin: .knownHosts, keys: [])
+        await #expect(throws: (any Error).self) { try await HostKeyTool(paths: paths).currentKey(of: server) }
+        #expect(count("Connection from") == 2)
+        #expect(count("Failed password") == 0)
+    }
+}
