@@ -1,0 +1,7 @@
+.build/
+build/
+.swiftpm/
+.DS_Store
+*.xcodeproj
+# Local signing identity, never published. See scripts/build-app.sh.
+.signing

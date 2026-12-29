@@ -1,0 +1,32 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        # xcode-27 is macOS 27. macos-26 proves the oldest supported system still works.
+        runner: [xcode-27, macos-26]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - name: Versions
+        run: sw_vers && swift --version && ssh -V
+      - name: Test
+        run: swift test
+      - name: Build the app
+        run: scripts/build-app.sh release
+      - name: Check the bundle
+        run: |
+          codesign --verify --strict --verbose=2 "build/Bright SSH.app"
+          test "$(lipo -archs "build/Bright SSH.app/Contents/MacOS/BrightSSH")" = arm64
+          size=$(du -sk "build/Bright SSH.app" | cut -f1); echo "App size: $size KB"; test "$size" -lt 25600
