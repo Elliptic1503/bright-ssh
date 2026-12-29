@@ -27,6 +27,7 @@ final class AppModel {
     var settingsRequest: Server?
     var passwordRequest: PasswordAccount?
     var connectAsRequest: Server?
+    var keyRequest: Server?
     /// Set to a server whose keys should be compared as soon as its details appear.
     var compareRequest: Server.ID?
     /// Set to show the sheet for a new snippet, or for changing one.
@@ -164,6 +165,8 @@ final class AppModel {
         if session != state.session { change { $0.session = session } }
     }
 
+    func setShowsHiddenFiles(_ shows: Bool) { change { $0.showsHiddenFiles = shows } }
+
     func setReconnects(_ reconnects: Bool) { change { $0.reconnects = reconnects } }
 
     // MARK: Snippets
@@ -185,8 +188,14 @@ final class AppModel {
 
     /// Called when the app quits. ssh would close the connections by itself, but only after a minute.
     func closeBackgroundConnections() {
-        let done = DispatchSemaphore(value: 0)
-        Task.detached { [pool] in await pool?.closeAll(); done.signal() }
+        let done = DispatchSemaphore(value: 0), wasCopying = deck.browsers.contains(where: \.isBusy)
+        deck.browsers.forEach { $0.cancelAll() }
+        Task.detached { [pool] in
+            // Unfinished files on the server are deleted over the same connection.
+            if wasCopying { try? await Task.sleep(for: .milliseconds(500)) }
+            await pool?.closeAll()
+            done.signal()
+        }
         _ = done.wait(timeout: .now() + 1.5)
     }
 
@@ -327,10 +336,22 @@ final class AppModel {
     }
 
     /// Whoever changes how to log in wants to know if it works now, so a refused login gets one new try.
-    private func loginChanged(for target: SSHTarget) {
+    private func loginChanged(for target: SSHTarget, logsInAgain: Bool = false) {
         if checkedByLogin.contains(where: { $0.target == target }) { retryLogin(target) } else { Task { [pool] in await pool?.allow(target) } }
         liveStats[target]?.retry()
+        deck.browsers.filter { $0.target == target && ($0.isStopped || logsInAgain) }.forEach { $0.logInAgain() }
     }
+
+    /// A login that was refused before may work with the new key.
+    func keyInstalled(on target: SSHTarget) { loginChanged(for: target) }
+
+    /// Nil if ssh should ask in the terminal instead.
+    func socketWithSavedPassword(for server: Server) async -> String? {
+        guard let resolved = server.resolved, hasPassword(for: PasswordAccount(resolved)) else { return nil }
+        return try? await pool.socket(for: server.target)
+    }
+
+    var keySetup: KeySetup { KeySetup(paths: options.paths) }
 
     func checkLogin(_ target: SSHTarget) { Task { [loginMonitor] in await loginMonitor?.checkNow(target) } }
 
@@ -490,8 +511,8 @@ final class AppModel {
         await reloadNow()
         if let ownName { selection = ownName }
         // The shared connection may still use the old settings.
-        await pool.close(server.target)
-        loginChanged(for: server.target)
+        await pool.retire(server.target)
+        loginChanged(for: server.target, logsInAgain: true)
     }
 
     /// Called after a login with another username has worked.
@@ -499,6 +520,25 @@ final class AppModel {
         guard let server = server(id) else { return }
         var settings = server.settings ?? ServerSettings()
         settings.user = user
+        keep(settings, for: server)
+    }
+
+    /// Called once a key has been proved to work, if it should be used from now on.
+    func keepKey(_ key: KeyFile, usingKeychain: Bool, for server: Server) {
+        let server = self.server(server.id) ?? server
+        var settings = server.settings ?? ServerSettings()
+        settings.identityFile = (key.path as NSString).abbreviatingWithTildeInPath
+        // This is how it was proved. With a full agent, ssh might otherwise be thrown out before it gets to this key.
+        settings.identitiesOnly = true
+        if usingKeychain { settings.useKeychain = true }
+        // It was put in this account, which may only have been typed in Quick Connect.
+        settings.user = settings.user ?? server.target.user
+        keep(settings, for: server)
+    }
+
+    /// Saves straight away if nobody needs to look at it first.
+    private func keep(_ settings: ServerSettings, for server: Server) {
+        var settings = settings
         if settings.port == nil { settings.port = server.target.port }
         do {
             // The first change to the config, and a server without a name of its own, need a look first.

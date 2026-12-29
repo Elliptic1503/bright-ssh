@@ -17,11 +17,7 @@ struct DashboardView: View {
                     Text("\(stats.name) runs \(system). The dashboard reads what Linux keeps in /proc, so for now it only works there. Terminals work as usual.")
                 } actions: { terminalButton }
             case .stopped(let problem):
-                VStack(alignment: .leading, spacing: 16) {
-                    Text("Can't Open the Dashboard").font(.title2.bold())
-                    LoginProblemView(problem: problem, server: model.server(serverID)) { stats.retry() }
-                }
-                .padding(24).frame(maxWidth: 520).frame(maxHeight: .infinity)
+                LoginProblemPage(title: "Can't Open the Dashboard", problem: problem, server: model.server(serverID)) { stats.retry() }
             case _ where stats.latest == nil: waiting
             default: if let frame = stats.latest { dashboard(frame) }
             }

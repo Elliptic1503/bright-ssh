@@ -5,7 +5,7 @@ import Testing
 @Suite struct ServerSettingsTests {
     @Test func writesAndReadsBackEverySetting() throws {
         let settings = ServerSettings(
-            hostName: "192.0.2.9", user: "DOMAIN\\alice", port: 2222, identityFile: "~/.ssh/my key 100%", identitiesOnly: true,
+            hostName: "192.0.2.9", user: "DOMAIN\\alice", port: 2222, identityFile: "~/.ssh/my key 100%", identitiesOnly: true, useKeychain: true,
             proxyJump: "bob@jump.example.org:2200,other", forwardAgent: false, compression: true, keepAlive: 30)
         try settings.validate()
         let config = AppConfig(blocks: [.init(names: ["web", "www"], settings: settings)])

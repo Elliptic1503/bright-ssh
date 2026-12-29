@@ -5,7 +5,7 @@ import SwiftTerm
 
 /// One ssh process in one terminal. It shares its connection with nothing else.
 @Observable
-final class TerminalPane: Identifiable {
+final class TerminalPane: Identifiable, TerminalOwner {
     /// A reopened terminal waits until someone wants it back.
     enum Phase: Equatable { case waiting, connecting, connected, ended(PaneEnding) }
 

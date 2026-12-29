@@ -79,6 +79,24 @@ struct RebootLabel: View {
     }
 }
 
+/// What a tab shows when it couldn't log in.
+struct LoginProblemPage: View {
+    let title: String
+    let problem: LoginProblem
+    let server: Server?
+    let retry: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text(title).font(.title2.bold())
+            LoginProblemView(problem: problem, server: server, retry: retry)
+        }
+        // Without a minimum, the split view asks how high this is with no width at all. Every letter then gets
+        // a line of its own, and the window's contents are pushed out at the top.
+        .padding(24).frame(minWidth: 320, maxWidth: 520).frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
 /// Says why a background login didn't work, and offers what would help.
 struct LoginProblemView: View {
     @Environment(AppModel.self) private var model
@@ -98,6 +116,7 @@ struct LoginProblemView: View {
                     switch problem {
                     case .refused:
                         if let resolved = server.resolved { Button("Save Password…") { model.passwordRequest = PasswordAccount(resolved) } }
+                        Button("Set Up a Key…") { model.keyRequest = server }
                         Button("Open Terminal") { model.connect(to: server) }
                     case .tooManyKeys: Button("Settings…") { model.settingsRequest = server }
                     case .hostKeyChanged: Button("Compare Keys…") { model.compareKeys(ofServer: server.id) }

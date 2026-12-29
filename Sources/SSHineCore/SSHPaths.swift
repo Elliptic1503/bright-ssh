@@ -16,6 +16,10 @@ public struct SSHPaths: Sendable, Hashable {
         SSHPaths(folder: URL(fileURLWithPath: folder).standardizedFileURL.path, isOverride: true)
     }
 
+    /// Nothing from the user's config that would forward ports or run commands.
+    static let quiet = ["ClearAllForwardings=yes", "RemoteCommand=none", "RequestTTY=no", "PermitLocalCommand=no",
+                        "ForwardAgent=no", "ForwardX11=no", "Tunnel=no"].flatMap { ["-o", $0] }
+
     public var config: String { folder + "/config" }
     public var knownHosts: String { folder + "/known_hosts" }
 

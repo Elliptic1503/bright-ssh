@@ -46,6 +46,45 @@ import Testing
         await pool.closeAll()
     }
 
+    @Test func filesShareTheLoginToo() async throws {
+        let pool = try pool()
+        _ = try await pool.run("true\n", on: box)
+        let first = try await pool.openFiles(on: box), second = try await pool.openFiles(on: box)
+        #expect(try await first.home().text == NSHomeDirectory())
+        first.stop()
+        let names = try await second.list(RemotePath(SafeFile.real(sshd.folder))!).map(\.name.text)
+        #expect(names.contains("sshd_config") && logins == 1)
+        // With the shared connection gone, the next one logs in again.
+        await pool.closeAll()
+        await #expect(throws: SFTPError.ended(.lost)) { try await second.home() }
+        #expect(try await pool.openFiles(on: box).home().text == NSHomeDirectory())
+        #expect(logins == 2)
+        await pool.closeAll()
+    }
+
+    /// Settings can change in the middle of a copy.
+    @Test func aRetiredConnectionFinishesItsWork() async throws {
+        let pool = try pool(), socket = try await pool.socket(for: box), old = try await pool.openFiles(on: box)
+        func isRunning() async throws -> Bool { try await ToolRunner.run("/usr/bin/pgrep", ["-f", socket]).succeeded }
+        await pool.retire(box)
+        #expect(try await old.home().text == NSHomeDirectory())
+        #expect(try await pool.openFiles(on: box).home().text == NSHomeDirectory() && logins == 2, "new work logs in again")
+        #expect(try await isRunning())
+        old.stop()
+        for _ in 0..<100 where try await isRunning() { try await Task.sleep(for: .milliseconds(50)) }
+        #expect(try await !isRunning(), "nothing is left of the old one")
+        await pool.closeAll()
+    }
+
+    @Test func aServerWithoutSFTPSaysSo() async throws {
+        let bare = try LocalSSHD(offersFiles: false)
+        try sshd.write("known_hosts", "[127.0.0.1]:\(bare.port) \(bare.hostKey)\n")
+        try sshd.write("config", "Host box\n  HostName 127.0.0.1\n  Port \(bare.port)\n  IdentityFile \"\(bare.folder)/user_key\"\n  IdentitiesOnly yes\n  IdentityAgent none\n")
+        let pool = try pool(), target = box
+        await #expect(throws: SFTPError.unavailable) { try await pool.openFiles(on: target) }
+        await pool.closeAll()
+    }
+
     /// Settings meant for terminals would make a background login fail, or do things nobody asked for.
     @Test func ignoresWhatOnlyTerminalsNeed() async throws {
         let marker = sshd.folder + "/local-command-ran"

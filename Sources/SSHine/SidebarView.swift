@@ -92,7 +92,9 @@ struct SidebarView: View {
         Button("Connect") { model.connect(to: server) }
         Button("Connect As…") { model.connectAsRequest = server }
         Button("Dashboard") { model.deck.openDashboard(server) }
+        Button("Files") { model.deck.openFiles(server) }
         Button("Settings…") { model.settingsRequest = server }
+        Button("Set Up a Key…") { model.keyRequest = server }
         Divider()
         Button("Copy ssh Command") { model.copyCommand(for: server) }
         Button("Check Now") { model.checkNow([server]) }.disabled(!model.canCheck(server))

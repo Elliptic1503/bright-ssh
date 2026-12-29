@@ -27,6 +27,8 @@ public struct SavedState: Codable, Equatable, Sendable {
     public var session = SavedSession()
     /// Whether reopened terminals connect by themselves instead of waiting for a click.
     public var reconnects = false
+    /// In the file browser.
+    public var showsHiddenFiles = false
 
     public struct LoginStop: Codable, Equatable, Sendable {
         public var target: SSHTarget, problem: LoginProblem
@@ -50,6 +52,7 @@ public struct SavedState: Codable, Equatable, Sendable {
         snippets = (try values.decodeIfPresent([Lenient<Snippet>].self, forKey: .snippets) ?? []).compactMap(\.value)
         session = (try? values.decodeIfPresent(SavedSession.self, forKey: .session)) ?? SavedSession()
         reconnects = try values.decodeIfPresent(Bool.self, forKey: .reconnects) ?? false
+        showsHiddenFiles = try values.decodeIfPresent(Bool.self, forKey: .showsHiddenFiles) ?? false
         added = (try values.decodeIfPresent([Lenient<SSHTarget>].self, forKey: .added) ?? []).compactMap(\.value)
     }
 

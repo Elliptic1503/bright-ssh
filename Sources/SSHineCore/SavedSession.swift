@@ -19,10 +19,15 @@ public struct SavedSession: Codable, Equatable, Sendable {
         public var tree: PaneTree
         public var focused: UUID
         public var panes: [Pane]
-        public var isDashboard: Bool
+        /// Tabs that don't hold terminals have a single pane, which says whose they are.
+        public var kind: Kind
+        /// The folder that a file browser showed.
+        public var folder: String?
 
-        public init(tree: PaneTree, focused: UUID, panes: [Pane], isDashboard: Bool = false) {
-            self.tree = tree; self.focused = focused; self.panes = panes; self.isDashboard = isDashboard
+        public enum Kind: String, Codable, Sendable { case terminals, dashboard, files }
+
+        public init(tree: PaneTree, focused: UUID, panes: [Pane], kind: Kind = .terminals, folder: String? = nil) {
+            self.tree = tree; self.focused = focused; self.panes = panes; self.kind = kind; self.folder = folder
         }
 
         public init(from decoder: any Decoder) throws {
@@ -30,7 +35,8 @@ public struct SavedSession: Codable, Equatable, Sendable {
             tree = try values.decode(PaneTree.self, forKey: .tree)
             focused = try values.decode(UUID.self, forKey: .focused)
             panes = try values.decode([Lenient<Pane>].self, forKey: .panes).compactMap(\.value)
-            isDashboard = try values.decodeIfPresent(Bool.self, forKey: .isDashboard) ?? false
+            kind = try values.decodeIfPresent(Kind.self, forKey: .kind) ?? .terminals
+            folder = try values.decodeIfPresent(String.self, forKey: .folder)
         }
     }
 
@@ -66,7 +72,7 @@ extension SavedSession.Tab {
             tab.tree = rest
         }
         let ids = tab.tree.panes
-        guard Set(ids).count == ids.count, !isDashboard || ids.count == 1 else { return nil }
+        guard Set(ids).count == ids.count, kind == .terminals || ids.count == 1 else { return nil }
         tab.tree = tab.tree.withUsableFractions
         tab.panes = ids.compactMap { known[$0] }
         if !ids.contains(focused) { tab.focused = ids[0] }

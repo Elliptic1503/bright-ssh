@@ -134,14 +134,35 @@ public actor ConnectionPool {
         }
     }
 
-    private func arguments(for connection: Connection, _ target: SSHTarget) -> [String] {
-        // The impossible ProxyCommand stops ssh from quietly making a connection of its own if the shared one has gone.
-        paths.arguments + Self.quiet + ["-S", connection.socket, "-o", "LogLevel=ERROR", "-o", "ControlMaster=no", "-o", "ProxyCommand=/usr/bin/false"] + target.arguments
+    /// Opens the server's files. It has its own channel on the shared connection, and stays until it's stopped.
+    public func openFiles(on target: SSHTarget) async throws -> SFTPSession {
+        for isLastTry in [false, true] {
+            let connection = try await connect(to: target), contacts = contacts
+            // "-s" asks for the server's own sftp, whatever its path is there.
+            let session = try SFTPSession(SSHPaths.ssh, ["-s"] + arguments(for: connection, target) + ["sftp"], environment: await environment()) {
+                if let endpoint = connection.endpoint { contacts?.note(endpoint) }
+            }
+            do { try await session.start(); return session } catch {
+                session.stop()
+                if case SFTPError.ended(let problem) = error {
+                    // A server without SFTP ends the channel, and over a shared connection ssh doesn't mention why.
+                    if await Self.isAlive(connection.socket) { throw SFTPError.unavailable }
+                    await close(target)
+                    // The connection may have closed itself just before we used it.
+                    if isLastTry { throw problem }
+                } else { throw error }
+            }
+        }
+        fatalError("The loop always returns or throws")
     }
 
-    /// Nothing from the user's config that would forward ports or run commands.
-    private static let quiet = ["-T", "-o", "ClearAllForwardings=yes", "-o", "RemoteCommand=none",
-                                "-o", "PermitLocalCommand=no", "-o", "ForwardAgent=no", "-o", "ForwardX11=no", "-o", "Tunnel=no"]
+    /// The socket of a connection that's logged in, for another tool to use.
+    public func socket(for target: SSHTarget) async throws -> String { try await connect(to: target).socket }
+
+    private func arguments(for connection: Connection, _ target: SSHTarget) -> [String] {
+        // The impossible ProxyCommand stops ssh from quietly making a connection of its own if the shared one has gone.
+        paths.arguments + ["-T"] + SSHPaths.quiet + ["-S", connection.socket, "-o", "LogLevel=ERROR", "-o", "ControlMaster=no", "-o", "ProxyCommand=/usr/bin/false"] + target.arguments
+    }
 
     // MARK: Opening and closing
 
@@ -191,7 +212,7 @@ public actor ConnectionPool {
             do { arguments = try paths.unattendedArguments(writingConfigTo: socket + ".conf") + ["-v"] } catch { throw LoginProblem.failed(error.localizedDescription) }
         }
         defer { unlink(socket + ".conf") }
-        let result = try await ToolRunner.run(SSHPaths.ssh, arguments + Self.quiet + [
+        let result = try await ToolRunner.run(SSHPaths.ssh, arguments + ["-T"] + SSHPaths.quiet + [
             // At a lower level ssh doesn't mention that the server closed the connection.
             "-f", "-N", "-M", "-S", socket, "-o", "LogLevel=INFO", "-o", "ControlPersist=\(idleSeconds)",
             "-o", "StrictHostKeyChecking=yes", "-o", "UpdateHostKeys=no",
@@ -217,9 +238,16 @@ public actor ConnectionPool {
         stops.yield(stopped)
     }
 
-    public func close(_ target: SSHTarget) async {
+    func close(_ target: SSHTarget) async {
         guard let connection = connections.removeValue(forKey: target) else { return }
         await Self.exit(connection.socket)
+    }
+
+    /// The next use logs in afresh. Whatever is still running over the old connection, such as a copy, gets to finish.
+    public func retire(_ target: SSHTarget) async {
+        guard let connection = connections.removeValue(forKey: target), SocketFolder.contains(connection.socket) else { return }
+        _ = await Self.control(connection.socket, "stop")
+        unlink(connection.socket)
     }
 
     /// After sleep or a change of network the old connections are probably dead, and finding out takes ssh a while.
@@ -231,9 +259,16 @@ public actor ConnectionPool {
 
     private static func exit(_ socket: String) async {
         guard SocketFolder.contains(socket) else { return }
-        // The name isn't used for "-O", but ssh insists on one. -F keeps it from reading any config.
-        _ = try? await ToolRunner.run(SSHPaths.ssh, ["-F", "/dev/null", "-S", socket, "-O", "exit", "--", "none"], timeout: 3)
+        _ = await control(socket, "exit")
         unlink(socket)
+    }
+
+    private static func isAlive(_ socket: String) async -> Bool { await control(socket, "check") }
+
+    private static func control(_ socket: String, _ command: String) async -> Bool {
+        // The name isn't used for "-O", but ssh insists on one. -F keeps it from reading any config.
+        let result = try? await ToolRunner.run(SSHPaths.ssh, ["-F", "/dev/null", "-S", socket, "-O", command, "--", "none"], timeout: 3)
+        return result?.succeeded == true
     }
 }
 
@@ -245,73 +280,37 @@ final class Locked<Value: Sendable>: @unchecked Sendable {
         get { lock.withLock { stored } }
         set { lock.withLock { stored = newValue } }
     }
+    /// Reads and writes in one go, so that nobody else can get in between.
+    func update(_ change: (inout Value) -> Void) { lock.withLock { change(&stored) } }
 }
 
-/// A shell on the server that takes lines and sends lines back. It ends when its input does, so nothing
-/// stays behind on the server, whatever happens to the app.
+/// A shell on the server that takes lines and sends lines back.
 public final class RemoteShell: Sendable {
     /// Finishes when the shell ends.
     public let lines: AsyncStream<String>
-    private let process: Process
-    private let input: FileHandle
-    private let errors = Locked(Data())
+    private let process: PipedProcess
     private static let longestLine = 1 << 20
 
     init(arguments: [String], environment: [String: String]?, heard: @escaping @Sendable () -> Void) throws {
-        let process = Process(), input = Pipe(), output = Pipe(), errorPipe = Pipe()
-        process.executableURL = URL(fileURLWithPath: SSHPaths.ssh)
-        process.arguments = arguments
-        if let environment { process.environment = environment }
-        process.standardInput = input
-        process.standardOutput = output
-        process.standardError = errorPipe
-        _ = fcntl(input.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1)
-        // A terminal pane started later must not inherit these, or this shell's input would stay open.
-        for pipe in [input, output, errorPipe] {
-            for handle in [pipe.fileHandleForReading, pipe.fileHandleForWriting] { _ = fcntl(handle.fileDescriptor, F_SETFD, FD_CLOEXEC) }
-        }
-
         let (lines, continuation) = AsyncStream<String>.makeStream()
         let pending = Locked(Data())
-        output.fileHandleForReading.readabilityHandler = { handle in
-            let data = handle.availableData
-            guard !data.isEmpty else {
-                handle.readabilityHandler = nil
-                continuation.finish()
-                return
-            }
+        process = try PipedProcess(SSHPaths.ssh, arguments, environment: environment) { data in
+            guard !data.isEmpty else { continuation.finish(); return true }
             heard()
             var rest = pending.value + data
             while let end = rest.firstIndex(of: 10) {
                 continuation.yield(String(decoding: rest[rest.startIndex..<end], as: UTF8.self))
                 rest = rest[rest.index(after: end)...]
             }
-            // A server that never ends its line could otherwise fill this Mac's memory.
-            if rest.count > Self.longestLine { process.terminate() }
             pending.value = Data(rest)
-        }
-        errorPipe.fileHandleForReading.readabilityHandler = { [errors] handle in
-            let data = handle.availableData
-            if data.isEmpty { handle.readabilityHandler = nil } else if errors.value.count < 65536 { errors.value += data }
+            // A server that never ends its line could otherwise fill this Mac's memory.
+            return rest.count <= Self.longestLine
         }
         self.lines = lines
-        self.process = process
-        self.input = input.fileHandleForWriting
-        try process.run()
     }
 
-    public func send(_ text: String) { try? input.write(contentsOf: Data(text.utf8)) }
-
-    /// What ssh said last, once the shell has ended.
-    var problem: LoginProblem { LoginProblem(errors: String(decoding: errors.value, as: UTF8.self)) }
-
-    /// Ending the input ends the script. If the server doesn't react, ssh is stopped, which has the same effect there.
-    public func stop() {
-        try? input.close()
-        DispatchQueue.global().asyncAfter(deadline: .now() + 2) { [process] in if process.isRunning { process.terminate() } }
-    }
-
-    func kill() { if process.isRunning { process.terminate() } }
-
-    deinit { stop() }
+    public func send(_ text: String) { process.send(Data(text.utf8)) }
+    var problem: LoginProblem { process.problem }
+    public func stop() { process.stop() }
+    func kill() { process.kill() }
 }

@@ -11,7 +11,10 @@ struct ServerDetailView: View {
             VStack(alignment: .leading, spacing: 20) {
                 header(status)
                 Card("Connection", symbol: "point.3.connected.trianglepath.dotted") { connection }
-                if let resolved = server.resolved { passwordCard(PasswordAccount(resolved)) }
+                if let resolved = server.resolved {
+                    keyCard
+                    passwordCard(PasswordAccount(resolved))
+                }
                 LoginCheckCard(server: server)
                 HostKeysCard(server: server)
             }
@@ -33,13 +36,15 @@ struct ServerDetailView: View {
                 Text(server.displayName).font(.largeTitle.bold()).textSelection(.enabled)
                 Text(status.summary).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 if model.isChecking(server) { Text("Checking now…").font(.caption).foregroundStyle(.secondary) }
+                HStack(spacing: 10) {
+                    Button("Connect", systemImage: "terminal") { model.connect(to: server) }.buttonStyle(.glassProminent)
+                    Button("Files", systemImage: "folder") { model.deck.openFiles(server) }
+                    Button("Dashboard", systemImage: "gauge.with.dots.needle.bottom.50percent") { model.deck.openDashboard(server) }
+                    Button("Settings…", systemImage: "slider.horizontal.3") { model.settingsRequest = server }
+                }
+                .controlSize(.large).padding(.top, 8)
             }
-            Spacer()
-            Button("Settings…", systemImage: "slider.horizontal.3") { model.settingsRequest = server }.controlSize(.large)
-            Button("Dashboard", systemImage: "gauge.with.dots.needle.bottom.50percent") { model.deck.openDashboard(server) }.controlSize(.large)
-            Button("Connect", systemImage: "terminal") { model.connect(to: server) }
-                .buttonStyle(.glassProminent)
-                .controlSize(.large)
+            Spacer(minLength: 0)
         }
     }
 
@@ -58,6 +63,17 @@ struct ServerDetailView: View {
             }
         } else {
             Text(server.problem ?? "Reading the ssh settings…").foregroundStyle(.secondary)
+        }
+    }
+
+    private var keyCard: some View {
+        Card("Key", symbol: "key") {
+            HStack(alignment: .firstTextBaseline) {
+                Text(server.settings?.identityFile.map { "Logs in with \($0)." } ?? "Log in without a password. SSHine can make a key, put it on this server and check that it works.")
+                    .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Spacer()
+                Button("Set Up a Key…") { model.keyRequest = server }
+            }
         }
     }
 
@@ -84,7 +100,7 @@ struct ServerDetailView: View {
 
     /// Which values come from the app rather than from the rest of the ssh config.
     private static func summary(_ settings: ServerSettings) -> String {
-        [settings.user.map { _ in "username" }, settings.port.map { _ in "port" }, settings.identityFile.map { "key \($0)" },
+        [settings.user.map { _ in "username" }, settings.port.map { _ in "port" }, settings.identityFile.map { "key \($0)" }, settings.useKeychain.map { _ in "Keychain" },
          settings.proxyJump.map { _ in "jump host" }, settings.forwardAgent.map { _ in "agent forwarding" },
          settings.compression.map { _ in "compression" }, settings.keepAlive.map { _ in "keep-alive" }]
             .compactMap { $0 }.joined(separator: ", ")

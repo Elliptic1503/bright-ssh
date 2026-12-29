@@ -106,7 +106,7 @@ struct PaneView: View {
     }
 }
 
-/// Stands in for a reopened terminal or dashboard until it's wanted.
+/// Stands in for a reopened tab until it's wanted.
 struct WaitingPane: View {
     @Environment(AppModel.self) private var model
     let name: String, detail: String, symbol: String, action: String
@@ -313,10 +313,10 @@ private struct TabItem: View {
             HStack(spacing: 2) {
                 Button { deck.selected = tab.id } label: {
                     HStack(spacing: 6) {
-                        if let name = tab.dashboardName {
-                            Image(systemName: "gauge.with.dots.needle.bottom.50percent").accessibilityLabel("Dashboard")
-                                .foregroundStyle(tab.dashboard == nil ? .secondary : .primary)
+                        if let name = tab.name {
+                            Image(systemName: tab.kind.symbol).accessibilityLabel(tab.kind.title).foregroundStyle(tab.isWaiting ? .secondary : .primary)
                             Text(name).lineLimit(1)
+                            if tab.browser?.isBusy == true { Image(systemName: "arrow.up.arrow.down").font(.caption).foregroundStyle(.tint).accessibilityLabel("Copying") }
                         } else if let pane {
                             PhaseSymbol(phase: pane.phase)
                             Text(pane.name).lineLimit(1)
@@ -338,11 +338,28 @@ private struct TabItem: View {
                 }
             }
             .onHover { isHovering = $0 }
-            .help((pane.map { "\($0.address)\($0.title.isEmpty ? "" : "\n\($0.title)")" } ?? "Dashboard") + (number < 10 ? "\n⌘\(number)" : ""))
+            .help((pane.map { "\($0.address)\($0.title.isEmpty ? "" : "\n\($0.title)")" } ?? tab.kind.title) + (number < 10 ? "\n⌘\(number)" : ""))
             .contextMenu {
                 Button("Close Tab") { deck.requestClose(.tab(tab.id)) }
                 Button("Show Server Details") { model.showDetails(ofServer: serverID) }
             }
+        }
+    }
+}
+
+extension SavedSession.Tab.Kind {
+    var title: String {
+        switch self {
+        case .terminals: "Terminal"
+        case .dashboard: "Dashboard"
+        case .files: "Files"
+        }
+    }
+    var symbol: String {
+        switch self {
+        case .terminals: "terminal"
+        case .dashboard: "gauge.with.dots.needle.bottom.50percent"
+        case .files: "folder"
         }
     }
 }

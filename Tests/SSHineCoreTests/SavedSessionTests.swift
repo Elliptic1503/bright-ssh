@@ -17,7 +17,7 @@ import Testing
     private func sample() throws -> SavedSession {
         let tree = PaneTree.pane(a).splitting(a, .sideBySide, adding: b)
         return SavedSession(tabs: [
-            .init(tree: .pane(c), focused: c, panes: [try pane(c, "db")], isDashboard: true),
+            .init(tree: .pane(c), focused: c, panes: [try pane(c, "db")], kind: .files, folder: "/srv/www"),
             .init(tree: tree, focused: b, panes: [try pane(a, "web", user: "alice"), try pane(b, "mail")]),
         ], selected: 1)
     }

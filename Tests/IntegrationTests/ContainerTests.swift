@@ -99,6 +99,73 @@ struct Container: Sendable, CustomTestStringConvertible {
         #expect(pane.box.lookups == 0, "a key that works means the password stays in the Keychain")
     }
 
+    /// The whole way: a new key, a password typed into the terminal, and a login that needs nothing else.
+    @Test(arguments: Container.all, [false, true]) func setsUpAKey(container: Container, hasSavedPassword: Bool) async throws {
+        let background = try Background(settings(port: container.port), known: known(container), saved: hasSavedPassword ? password : nil)
+        let setup = KeySetup(paths: .override(background.folder)), target = background.target
+        func run(_ command: TerminalCommand) throws -> PTYProcess { try PTYProcess(command.executable, command.arguments, environment: command.environment, folder: command.folder) }
+        #expect(try await run(setup.creation(named: "id_new", asksForPassphrase: false)).exitStatus() == 0)
+        let key = try #require(setup.key(named: "id_new")), log = background.folder + "/proof.log"
+        func prove() async throws -> KeyProof {
+            unlink(log)
+            let status = try await run(setup.proof(of: key, on: target, log: log, keepsPassphrase: false)).exitStatus()
+            return KeyProof(log: String(decoding: try SafeFile.read(log) ?? Data(), as: UTF8.self), status: status, key: key)
+        }
+        #expect(try await prove() == .refused)
+
+        // With a saved password, the app's own connection is there already and nothing gets asked.
+        let socket = hasSavedPassword ? try await background.pool.socket(for: target) : nil
+        if !hasSavedPassword {
+            // Whoever gives up at the password shouldn't find ssh-copy-id's scratch folder in ~/.ssh later.
+            let scratch = background.folder + "/sshine-home/.ssh", stopped = try run(setup.installation(of: key, on: target, over: nil, path: nil))
+            #expect(await stopped.waitFor("alice@127.0.0.1's password: "), "\(stopped.describe)")
+            stopped.type(KeySetup.interrupt)
+            #expect(await stopped.exitStatus() != nil)
+            #expect(try FileManager.default.contentsOfDirectory(atPath: scratch) == [], "\(stopped.describe)")
+        }
+        let copy = try run(setup.installation(of: key, on: target, over: socket, path: nil))
+        if !hasSavedPassword {
+            #expect(await copy.waitFor("alice@127.0.0.1's password: "), "\(copy.describe)")
+            copy.type(password + "\n")
+        }
+        #expect(await copy.exitStatus() == 0, "\(copy.describe)")
+        #expect(!copy.output.contains(password))
+        #expect(try await prove() == .works)
+
+        // Exactly one line was added, below the ones that were there.
+        if hasSavedPassword {
+            let keys = try await background.pool.run("cat ~/.ssh/authorized_keys\n", on: target)
+            let line = String(decoding: try SafeFile.read(key.path + ".pub") ?? Data(), as: UTF8.self)
+            #expect(keys.hasSuffix(line) && keys.components(separatedBy: line).count == 2 && keys.split(separator: "\n").count >= 2)
+            #expect(try await background.pool.run("stat -c %a ~/.ssh ~/.ssh/authorized_keys\n", on: target).split(separator: "\n").first == "700")
+        }
+        await background.pool.closeAll()
+    }
+
+    @Test(arguments: Container.all) func copiesFilesAndRespectsOwners(container: Container) async throws {
+        let background = try Background(withKey(port: container.port), known: known(container)), pool = background.pool, target = background.target
+        let session = try await pool.openFiles(on: target), home = try await session.home(), local = background.folder + "/up"
+        #expect(home.text == "/home/alice")
+        try FileManager.default.createDirectory(atPath: local + "/site", withIntermediateDirectories: true)
+        let data = Data((0..<300_000).map { UInt8(truncatingIfNeeded: $0 &* 31) })
+        try data.write(to: URL(fileURLWithPath: local + "/site/big")); try Data("e".utf8).write(to: URL(fileURLWithPath: local + "/site/e\u{301}"))
+        #expect(try await session.run(session.planUpload([local + "/site"], to: home), conflicts: .skip, progress: .init()) == [])
+        #expect(try await pool.run("cd site && ls && wc -c < big\n", on: target) == "big\n\u{E9}\n300000\n", "the accent is in one piece")
+        // Files in /proc claim to be empty.
+        let version = try #require(try await session.list(RemotePath("/proc")!).first { $0.name.text == "version" })
+        #expect(version.attributes.size == 0 && version.owner == "root:root")
+        #expect(try await session.run(session.planDownload([version], to: local), conflicts: .skip, progress: .init()) == [])
+        #expect(try String(contentsOfFile: local + "/version", encoding: .utf8).hasPrefix("Linux version"))
+
+        // root's file in alice's folder: she could swap it for one of her own, but then it wouldn't be root's any more.
+        try Data("alice's".utf8).write(to: URL(fileURLWithPath: local + "/owned"))
+        _ = try await ToolRunner.run("/usr/bin/env", ["docker", "exec", "sshine-test-\(container.system)", "sh", "-c", "echo root > /home/alice/owned"])
+        let issues = try await session.run(session.planUpload([local + "/owned"], to: home), conflicts: .replace, progress: .init())
+        #expect(issues.count == 1 && issues[0].reason.contains("belongs to someone else"), "\(issues)")
+        #expect(try await pool.run("cat owned; rm -rf site; ls -A | grep sshine\n", on: target) == "root\n", "nothing is left behind")
+        await pool.closeAll()
+    }
+
     /// The jump host also takes this password, so only our checks keep it from being sent there.
     @Test func theJumpHostNeverGetsThePassword() async throws {
         let jump = Container.all[0], end = Container.all[1]

@@ -13,6 +13,7 @@ struct ServerSettingsSheet: View {
     @State private var key = ""
     @State private var jump = ""
     @State private var onlyThisKey = false
+    @State private var useKeychain: Bool?
     @State private var agent: Bool?
     @State private var compression: Bool?
     @State private var keepAlive: Int?
@@ -72,6 +73,7 @@ struct ServerSettingsSheet: View {
                     .labelStyle(.iconOnly).menuStyle(.borderlessButton).fixedSize()
                 }
                 Toggle("Don't offer the other keys in my agent", isOn: $onlyThisKey)
+                Toggle("Let ssh keep the key's passphrase in my Keychain", isOn: Binding(get: { useKeychain ?? (inherited?.values["usekeychain"]?.first == "yes") }, set: { useKeychain = $0 }))
                 HStack {
                     TextField("Jump host", text: $jump, prompt: Text(inherited?.proxyJump ?? "none"))
                     Menu("Choose", systemImage: "server.rack") {
@@ -97,7 +99,7 @@ struct ServerSettingsSheet: View {
         .formStyle(.grouped)
         .autocorrectionDisabled()
         .disabled(isSaving)
-        .frame(height: needsOwnName ? 520 : 430)
+        .frame(height: needsOwnName ? 550 : 460)
     }
 
     private func choice(_ title: String, _ value: Binding<Bool?>, inherited: String?) -> some View {
@@ -134,6 +136,7 @@ struct ServerSettingsSheet: View {
         key = settings?.identityFile ?? ""
         jump = settings?.proxyJump ?? ""
         onlyThisKey = settings?.identitiesOnly ?? false
+        useKeychain = settings?.useKeychain
         agent = settings?.forwardAgent
         compression = settings?.compression
         keepAlive = settings?.keepAlive
@@ -146,7 +149,7 @@ struct ServerSettingsSheet: View {
         }
         let settings = ServerSettings(
             user: text(user), port: try text(port).map(InputCheck.port), identityFile: text(key).map { ($0 as NSString).abbreviatingWithTildeInPath },
-            identitiesOnly: onlyThisKey ? true : nil, proxyJump: text(jump), forwardAgent: agent, compression: compression, keepAlive: keepAlive)
+            identitiesOnly: onlyThisKey ? true : nil, useKeychain: useKeychain, proxyJump: text(jump), forwardAgent: agent, compression: compression, keepAlive: keepAlive)
         try settings.validate()
         if let path = settings.identityFile, !FileManager.default.fileExists(atPath: (path as NSString).expandingTildeInPath) {
             throw ResolveError(message: "There's no key at \(path).")

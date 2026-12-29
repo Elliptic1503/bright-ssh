@@ -9,14 +9,46 @@ final class TerminalDeck {
         let id = UUID()
         var tree: PaneTree
         var focused: UUID
-        /// Set for a tab that shows a dashboard instead of terminals.
-        var dashboard: LiveStats?
-        /// Set for a reopened dashboard that hasn't logged in yet.
-        var waitingDashboard: SavedSession.Pane?
+        var content = Content.terminals
+        /// For a tab without terminals.
         var serverID: Server.ID?
 
-        var isDashboard: Bool { dashboard != nil || waitingDashboard != nil }
-        var dashboardName: String? { dashboard?.name ?? waitingDashboard?.name }
+        var kind: SavedSession.Tab.Kind {
+            switch content {
+            case .terminals: .terminals
+            case .dashboard: .dashboard
+            case .files: .files
+            case .waiting(let saved): saved.kind
+            }
+        }
+
+        var target: SSHTarget? {
+            switch content {
+            case .terminals: nil
+            case .dashboard(let stats): stats.target
+            case .files(let browser): browser.target
+            case .waiting(let saved): saved.panes.first?.target
+            }
+        }
+
+        /// The server's, or nil for terminals, which have their own.
+        var name: String? {
+            switch content {
+            case .terminals: nil
+            case .dashboard(let stats): stats.name
+            case .files(let browser): browser.name
+            case .waiting(let saved): saved.panes.first?.name
+            }
+        }
+
+        var isWaiting: Bool { if case .waiting = content { true } else { false } }
+        var browser: FileBrowser? { if case .files(let browser) = content { browser } else { nil } }
+    }
+
+    enum Content {
+        case terminals, dashboard(LiveStats), files(FileBrowser)
+        /// Reopened, but not logged in yet.
+        case waiting(SavedSession.Tab)
     }
 
     enum CloseRequest { case pane(UUID), tab(Tab.ID) }
@@ -47,6 +79,7 @@ final class TerminalDeck {
     var tab: Tab? { tabs.first { $0.id == selected } }
     var pane: TerminalPane? { tab.flatMap { panes[$0.focused] } }
     var connectedCount: Int { panes.values.count { $0.isConnected } }
+    var browsers: [FileBrowser] { tabs.compactMap(\.browser) }
 
     func panes(of tab: Tab) -> [TerminalPane] { tab.tree.panes.compactMap { panes[$0] } }
     /// In the order of the tabs.
@@ -61,13 +94,26 @@ final class TerminalDeck {
 
     /// Logs in to the server in the background, or shows the dashboard that's already open.
     func openDashboard(_ server: Server) {
-        if let tab = tabs.first(where: { ($0.dashboard?.target ?? $0.waitingDashboard?.target) == server.target }) {
-            selected = tab.id
-            return wake(dashboard: tab.id)
-        }
+        if show(.dashboard, of: server) { return }
+        insert(.dashboard(model.retainStats(for: server.target, name: server.displayName)), for: server)
+    }
+
+    /// Browses the server's files, or shows the browser that's already open.
+    func openFiles(_ server: Server) {
+        if show(.files, of: server) { return }
+        insert(.files(FileBrowser(target: server.target, name: server.displayName, serverID: server.id, model: model)), for: server)
+    }
+
+    private func show(_ kind: SavedSession.Tab.Kind, of server: Server) -> Bool {
+        guard let tab = tabs.first(where: { $0.kind == kind && $0.target == server.target }) else { return false }
+        selected = tab.id
+        wake(tab.id)
+        return true
+    }
+
+    private func insert(_ content: Content, for server: Server) {
         let place = UUID()
-        let tab = Tab(tree: .pane(place), focused: place, dashboard: model.retainStats(for: server.target, name: server.displayName), serverID: server.id)
-        insert(tab)
+        insert(Tab(tree: .pane(place), focused: place, content: content, serverID: server.id))
     }
 
     private func insert(_ tab: Tab) {
@@ -100,7 +146,10 @@ final class TerminalDeck {
         case .pane(let id): panes[id].map { [$0] } ?? []
         case .tab(let id): tabs.first { $0.id == id }.map(panes(of:)) ?? []
         }
-        if model.state.confirmsClosing, affected.contains(where: \.isConnected) { closeRequest = request } else { perform(request) }
+        // Terminals can be told not to ask. A copy that's half done is another matter.
+        var isCopying = false
+        if case .tab(let id) = request { isCopying = tabs.first { $0.id == id }?.browser?.isBusy == true }
+        if isCopying || model.state.confirmsClosing && affected.contains(where: \.isConnected) { closeRequest = request } else { perform(request) }
     }
 
     func perform(_ request: CloseRequest) {
@@ -123,7 +172,11 @@ final class TerminalDeck {
             if tab.focused == id { tabs[index].focused = next ?? tree.panes[0] }
         } else {
             tabs.remove(at: index)
-            if let dashboard = tab.dashboard { model.release(dashboard) }
+            switch tab.content {
+            case .dashboard(let stats): model.release(stats)
+            case .files(let browser): browser.close()
+            case .terminals, .waiting: break
+            }
             if selected == tab.id { selected = tabs.isEmpty ? nil : tabs[min(index, tabs.count - 1)].id }
         }
         focusTerminal()
@@ -227,32 +280,34 @@ final class TerminalDeck {
 
     var session: SavedSession {
         let saved = tabs.compactMap { tab -> SavedSession.Tab? in
-            if let dashboard = tab.dashboard {
-                let pane = SavedSession.Pane(id: tab.focused, server: tab.serverID ?? dashboard.name, name: dashboard.name, target: dashboard.target)
-                return .init(tree: tab.tree, focused: tab.focused, panes: [pane], isDashboard: true)
+            if case .waiting(let saved) = tab.content { return saved }
+            guard let target = tab.target, let name = tab.name else {
+                return .init(tree: tab.tree, focused: tab.focused, panes: panes(of: tab).map(\.saved))
             }
-            if let waiting = tab.waitingDashboard { return .init(tree: tab.tree, focused: tab.focused, panes: [waiting], isDashboard: true) }
-            return .init(tree: tab.tree, focused: tab.focused, panes: panes(of: tab).map(\.saved))
+            let pane = SavedSession.Pane(id: tab.focused, server: tab.serverID ?? name, name: name, target: target)
+            return .init(tree: tab.tree, focused: tab.focused, panes: [pane], kind: tab.kind, folder: tab.browser?.folderToRestore)
         }
         return SavedSession(tabs: saved, selected: tabs.firstIndex { $0.id == selected })
     }
 
     func restore(_ session: SavedSession) {
-        for tab in session.tabs where !tab.isDashboard {
+        for tab in session.tabs where tab.kind == .terminals {
             for pane in tab.panes { panes[pane.id] = TerminalPane(saved: pane, model: model) }
         }
         tabs = session.tabs.map { tab in
-            Tab(tree: tab.tree, focused: tab.focused, waitingDashboard: tab.isDashboard ? tab.panes.first : nil, serverID: tab.isDashboard ? tab.panes.first?.server : nil)
+            let isTerminals = tab.kind == .terminals
+            return Tab(tree: tab.tree, focused: tab.focused, content: isTerminals ? .terminals : .waiting(tab), serverID: isTerminals ? nil : tab.panes.first?.server)
         }
         selected = session.selected.flatMap { tabs.indices.contains($0) ? tabs[$0].id : nil }
     }
 
-    var waitingCount: Int { panes.values.count(where: \.isWaiting) + tabs.count { $0.waitingDashboard != nil } }
+    var waitingCount: Int { panes.values.count(where: \.isWaiting) + tabs.count(where: \.isWaiting) }
 
-    func wake(dashboard id: Tab.ID) {
-        guard let index = tabs.firstIndex(where: { $0.id == id }), let saved = tabs[index].waitingDashboard else { return }
-        tabs[index].waitingDashboard = nil
-        tabs[index].dashboard = model.retainStats(for: saved.target, name: saved.name)
+    /// Connects a reopened dashboard or file browser.
+    func wake(_ id: Tab.ID) {
+        guard let index = tabs.firstIndex(where: { $0.id == id }), case .waiting(let saved) = tabs[index].content, let pane = saved.panes.first else { return }
+        tabs[index].content = saved.kind == .dashboard ? .dashboard(model.retainStats(for: pane.target, name: pane.name))
+            : .files(FileBrowser(target: pane.target, name: pane.name, serverID: pane.server, folder: saved.folder, model: model))
     }
 
     /// Connects everything that's waiting, except where the last login was refused.
@@ -262,7 +317,7 @@ final class TerminalDeck {
         var seen: Set<UUID> = []
         reconnecting = ReconnectQueue(waiting.filter { seen.insert($0.id).inserted }.map(\.saved))
         reconnect(reconnecting.start)
-        for tab in tabs { if let target = tab.waitingDashboard?.target, !refused.contains(target) { wake(dashboard: tab.id) } }
+        for tab in tabs { if tab.isWaiting, let target = tab.target, !refused.contains(target) { wake(tab.id) } }
     }
 
     /// Called when a login has worked, or a terminal has ended or been closed.

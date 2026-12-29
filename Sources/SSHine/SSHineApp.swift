@@ -15,7 +15,7 @@ struct SSHineApp: App {
                 .onAppear { delegate.model = model }
         }
         .defaultSize(width: 1100, height: 720)
-        .commands { ServerCommands(model: model); TerminalCommands(model: model) }
+        .commands { ServerCommands(model: model); TerminalCommands(model: model); FileCommands(model: model) }
 
         Settings { SettingsView().environment(model) }
     }
@@ -25,7 +25,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     weak var model: AppModel?
 
     /// Closing the window leaves open terminals running. Clicking the Dock icon brings them back.
-    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { model?.deck.connectedCount ?? 0 == 0 }
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
+        guard let deck = model?.deck else { return true }
+        return deck.connectedCount == 0 && !deck.browsers.contains(where: \.isBusy)
+    }
 
     func applicationWillTerminate(_ notification: Notification) {
         model?.saveSession()
@@ -33,12 +36,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        guard let model, model.state.confirmsClosing else { return .terminateNow }
-        let count = model.deck.connectedCount
-        guard count > 0 else { return .terminateNow }
+        guard let model else { return .terminateNow }
+        let count = model.state.confirmsClosing ? model.deck.connectedCount : 0
+        var reasons: [String] = []
+        if count > 0 {
+            reasons.append("\(count) terminal\(count == 1 ? " is" : "s are") still connected. Programs running in \(count == 1 ? "it" : "them") will be stopped, unless they run in tmux or screen.")
+        }
+        if model.deck.browsers.contains(where: \.isBusy) { reasons.append("Files are still being copied. Those that aren't finished won't be kept.") }
+        guard !reasons.isEmpty else { return .terminateNow }
         let alert = NSAlert()
         alert.messageText = "Quit SSHine?"
-        alert.informativeText = "\(count) terminal\(count == 1 ? " is" : "s are") still connected. Programs running in \(count == 1 ? "it" : "them") will be stopped, unless they run in tmux or screen."
+        alert.informativeText = reasons.joined(separator: "\n\n")
         alert.addButton(withTitle: "Quit")
         alert.addButton(withTitle: "Cancel")
         return alert.runModal() == .alertFirstButtonReturn ? .terminateNow : .terminateCancel
@@ -59,7 +67,9 @@ struct ServerCommands: Commands {
                 .keyboardShortcut(.return).disabled(server == nil)
             Button("Connect As…") { model.connectAsRequest = server }.disabled(server == nil)
             Button("Dashboard") { if let server { model.deck.openDashboard(server) } }.keyboardShortcut("b").disabled(server == nil)
+            Button("Files") { if let server { model.deck.openFiles(server) } }.keyboardShortcut("e").disabled(server == nil)
             Button("Settings for Server…") { model.settingsRequest = server }.keyboardShortcut("i").disabled(server == nil)
+            Button("Set Up a Key…") { model.keyRequest = server }.keyboardShortcut("k", modifiers: [.command, .shift]).disabled(server == nil)
             Button("Copy ssh Command") { if let server { model.copyCommand(for: server) } }
                 .keyboardShortcut("c", modifiers: [.command, .shift]).disabled(server == nil)
             Divider()
@@ -76,12 +86,12 @@ struct TerminalCommands: Commands {
         let deck = model.deck, hasPane = deck.pane != nil, hasTab = deck.tab != nil
         // Replaces Close, so that Command-W closes one pane and not the window with every tab in it.
         CommandGroup(replacing: .saveItem) {
-            Button(hasPane ? "Close Pane" : hasTab ? "Close Dashboard" : "Close Window") {
+            Button(hasPane ? "Close Pane" : deck.tab.map { "Close \($0.kind.title)" } ?? "Close Window") {
                 // Settings and other windows close as usual.
                 let isMain = NSApp.keyWindow?.identifier?.rawValue.hasPrefix("main") == true
                 if let pane = deck.pane, isMain {
                     deck.requestClose(.pane(pane.id))
-                } else if let tab = deck.tab, tab.isDashboard, isMain {
+                } else if let tab = deck.tab, isMain {
                     deck.requestClose(.tab(tab.id))
                 } else {
                     NSApp.keyWindow?.performClose(nil)
@@ -103,8 +113,8 @@ struct TerminalCommands: Commands {
             Button("Split Down") { deck.split(.stacked) }.keyboardShortcut("d", modifiers: [.command, .shift]).disabled(!hasPane)
             Button(deck.pane?.stats == nil ? "Show Live Stats" : "Hide Live Stats") { deck.pane?.toggleStats() }
                 .keyboardShortcut("b", modifiers: [.command, .shift]).disabled(!hasPane)
-            Button("Reconnect") { if let pane = deck.pane { pane.reconnect() } else if let id = deck.selected { deck.wake(dashboard: id) } }
-                .keyboardShortcut("r", modifiers: [.command, .shift]).disabled(deck.pane?.canReconnect != true && deck.tab?.waitingDashboard == nil)
+            Button("Reconnect") { if let pane = deck.pane { pane.reconnect() } else if let id = deck.selected { deck.wake(id) } }
+                .keyboardShortcut("r", modifiers: [.command, .shift]).disabled(deck.pane?.canReconnect != true && deck.tab?.isWaiting != true)
             Button("Reconnect All") { deck.reconnectAll() }.disabled(deck.waitingCount == 0)
             Divider()
             Toggle("Broadcast to All Terminals", isOn: Binding(get: { deck.broadcast.isOn }, set: { _ in deck.toggleBroadcast() }))
@@ -129,7 +139,7 @@ struct TerminalCommands: Commands {
             Button("Previous Tab") { deck.selectTab(offset: -1) }.keyboardShortcut("[", modifiers: [.command, .shift]).disabled(deck.tabs.isEmpty)
             Button("Next Tab") { deck.selectTab(offset: 1) }.keyboardShortcut("]", modifiers: [.command, .shift]).disabled(deck.tabs.isEmpty)
             ForEach(Array(deck.tabs.prefix(9).enumerated()), id: \.element.id) { index, tab in
-                Button("\(index + 1): \(deck.panes[tab.focused]?.name ?? tab.dashboardName.map { "\($0) dashboard" } ?? "Tab")") { deck.selected = tab.id }
+                Button("\(index + 1): \(deck.panes[tab.focused]?.name ?? tab.name.map { "\($0) \(tab.kind.title.lowercased())" } ?? "Tab")") { deck.selected = tab.id }
                     .keyboardShortcut(KeyEquivalent(Character(String(index + 1))))
             }
         }

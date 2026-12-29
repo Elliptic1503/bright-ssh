@@ -11,14 +11,18 @@ Native SSH manager for Apple silicon Macs. Swift 6, SwiftUI, AppKit where SwiftU
 
 ## Layout
 - `Sources/SSHineCore`: all logic, no UI. New logic goes here, with tests.
-- `Sources/SSHine`: the app. Terminal panes, tabs and splits are in `Terminal/`, live numbers in `Dashboard/`.
+- `Sources/SSHine`: the app. Terminal panes, tabs and splits are in `Terminal/`, live numbers in `Dashboard/`, the file browser in `Files/`.
 - Terminals subclass SwiftTerm's `TerminalView`, not `LocalProcessTerminalView`, because that one hides what's typed from us. Everything typed goes through `PaneTerminalView.deliver`, where broadcast copies it.
+- `Sources/SSHineCore/Files`: our own SFTP version 3 client, over `ssh -s host sftp`. Remote names are raw bytes (`RemoteName`), never strings, and show control characters as "�".
 - `Sources/Askpass`: the helper ssh runs to ask for a password. It decides nothing: `AskpassServer` in the app does.
 - `Tests/IntegrationTests`: uses a throwaway sshd on localhost. In a child between `fork` and `exec`, make only plain system calls: even a `for` loop over an array can crash there.
+
+- Key setup may only run `ssh-copy-id` in the container tests. The sshd on localhost runs as you, so it would change your real `authorized_keys`.
 
 ## Drawing
 - A SwiftUI animation redraws the window for every frame. For anything that keeps moving use `Drifting`, and don't animate changes too small to see. `symbolEffect` counts too: one repeating symbol cost 13% CPU.
 - Keep the menus' shape constant: disable items instead of removing them. A shortcut pressed while a menu is rebuilt gets lost.
+- Give text with `fixedSize(vertical:)` a minimum width, or the split view measures it with no width at all and pushes the window's contents out at the top.
 - Above `Drifting`, read the pointer with `PointerReader`, which doesn't depend on what SwiftUI thinks is underneath.
 
 ## Rules
@@ -36,4 +40,7 @@ Native SSH manager for Apple silicon Macs. Swift 6, SwiftUI, AppKit where SwiftU
 - Broadcast only copies what someone types, never replies to a server, mouse reports or wheel scrolling. A terminal that isn't logged in neither sends nor receives.
 - Online checks default to 5 minutes. More often can trigger fail2ban.
 - Anything that logs in without a terminal goes through `ConnectionPool`: one shared connection per server, and one refusal stops it until the user retries.
+- Settings changed: `ConnectionPool.retire`, not `close`, so that copies in progress can finish.
+- Files are written next to their target as `.sshine-<id>.part` and then renamed. Never write to the real name, never replace without asking, and never follow links when deleting.
+- A new key counts only once ssh's log shows that the server accepted that very key. Stop `ssh-copy-id` with Ctrl-C, or its scratch folder stays in `~/.ssh`.
 - ssh doesn't pass `-o` options such as `BatchMode` on to a jump host's ssh, and then sends it empty passwords. Use `SSHPaths.unattendedArguments`.

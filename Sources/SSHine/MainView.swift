@@ -13,17 +13,19 @@ struct MainView: View {
             VStack(spacing: 0) {
                 if !model.deck.tabs.isEmpty { TabBar() }
                 if model.deck.broadcast.isOn { BroadcastBanner() }
-                if let tab = model.deck.tab, let dashboard = tab.dashboard {
-                    DashboardView(stats: dashboard, serverID: tab.serverID).id(tab.id).navigationTitle(dashboard.name)
-                } else if let tab = model.deck.tab, let waiting = tab.waitingDashboard {
-                    WaitingPane(name: waiting.name, detail: "Dashboard", symbol: "gauge.with.dots.needle.bottom.50percent", action: "open it again") {
-                        model.deck.wake(dashboard: tab.id)
+                if let tab = model.deck.tab {
+                    Group {
+                        switch tab.content {
+                        case .terminals: TerminalArea(tab: tab)
+                        case .dashboard(let stats): DashboardView(stats: stats, serverID: tab.serverID)
+                        case .files(let browser): FileBrowserView(browser: browser)
+                        case .waiting(let saved):
+                            WaitingPane(name: tab.name ?? "", detail: saved.folder ?? saved.kind.title, symbol: saved.kind.symbol, action: "open it again") { model.deck.wake(tab.id) }
+                        }
                     }
-                    .navigationTitle(waiting.name)
-                } else if let tab = model.deck.tab {
-                    TerminalArea(tab: tab).id(tab.id).navigationTitle(model.deck.pane?.name ?? "SSHine")
+                    .id(tab.id).navigationTitle(tab.name ?? model.deck.pane?.name ?? "SSHine")
                 } else {
-                    details
+                    details.frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
         }
@@ -31,6 +33,7 @@ struct MainView: View {
         .onDisappear { model.setWindowOpen(false) }
         .onChange(of: model.selection) { if model.selection != nil { model.deck.selected = nil } }
         .sheet(item: $model.settingsRequest) { ServerSettingsSheet(server: $0) }
+        .sheet(item: $model.keyRequest) { KeySetupSheet(server: $0, model: model) }
         .sheet(item: $model.connectAsRequest) { ConnectAsSheet(server: $0) }
         .sheet(item: $model.snippetRequest) { SnippetSheet(snippet: $0.snippet) }
         .sheet(item: Binding(get: { model.deck.sendRequest }, set: { model.deck.sendRequest = $0 })) { SendSheet(request: $0) }
@@ -40,7 +43,9 @@ struct MainView: View {
         .confirmationDialog(closeTitle, isPresented: Binding(get: { model.deck.closeRequest != nil }, set: { if !$0 { model.deck.closeRequest = nil } }),
                             presenting: model.deck.closeRequest) { request in
             Button("Close") { model.deck.perform(request) }.keyboardShortcut(.defaultAction)
-        } message: { _ in Text("Programs running in it will be stopped, unless they run in tmux or screen.") }
+        } message: { _ in
+            Text(isClosingCopy ? "It's still copying. Files that aren't finished won't be kept." : "Programs running in it will be stopped, unless they run in tmux or screen.")
+        }
         .toolbar {
             ToolbarItem(placement: .principal) { QuickConnectField() }
             ToolbarItem {
@@ -70,6 +75,11 @@ extension MainView {
                 Text("Double-click a server to connect, or press ⌘K and type user@host to connect to a new one.")
             }
         }
+    }
+
+    private var isClosingCopy: Bool {
+        guard case .tab(let id) = model.deck.closeRequest else { return false }
+        return model.deck.tabs.first { $0.id == id }?.browser?.isBusy == true
     }
 
     private var closeTitle: String {

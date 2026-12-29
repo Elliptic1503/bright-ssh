@@ -2,11 +2,21 @@ import AppKit
 import SSHineCore
 import SwiftTerm
 
+/// What a terminal is for. It's told about everything that happens there.
+protocol TerminalOwner: AnyObject {
+    func didEnd(status: Int32?)
+    func didFail(_ error: LocalProcessError)
+    func didType(_ bytes: [UInt8])
+    /// True if it has taken care of the paste.
+    func broadcastPaste(_ text: String) -> Bool
+    func didSetTitle(_ title: String)
+    func serverCopied(_ text: String)
+}
+
 /// The terminal itself. Everything printed in it comes from a server, so the parts of a terminal that
 /// reach into this Mac are switched off here or have to be allowed first.
 final class PaneTerminalView: TerminalView {
-    /// Told about everything that happens here.
-    weak var pane: TerminalPane?
+    weak var pane: (any TerminalOwner)?
     /// True once someone has typed something here.
     private(set) var hasInput = false
     /// Used on the thread that reads the output, too.

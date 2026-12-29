@@ -2,7 +2,7 @@
 
 A small native SSH manager for Apple silicon Macs. It lists the servers you already have in `~/.ssh`, shows which are online, opens them in tabs and splits, and leaves every connection to macOS's own `/usr/bin/ssh`, so your keys, agent, jump hosts and `Match` rules work as they do in Terminal.
 
-**Status: early development.** Milestone 4 of 6 is done. There's no release yet.
+**Status: early development.** Milestone 5 of 6 is done. There's no release yet.
 
 ## What works now
 
@@ -17,9 +17,11 @@ A small native SSH manager for Apple silicon Macs. It lists the servers you alre
 - Online, offline, reboot needed or unknown for each server, with the evidence in a tooltip.
 - Login checks, off until you turn them on for a server, find out whether it's waiting for a reboot. No sudo needed.
 - A live dashboard for Linux servers: CPU, memory, load, network, disks, uptime and pending reboot. There's also a one-line version for above a terminal.
+- A file browser for each server, with Finder as the other side. Drag files and folders both ways, rename, delete, make folders and change permissions.
+- Key setup: make an Ed25519 key or pick one you have, put it on a server, and check that it really logs you in before making it that server's default.
 - A host key viewer that shows fingerprints, compares them with the server, and warns if a key has changed.
 
-Next come key setup and a file browser.
+Next come polish and the first release.
 
 ## Good to know
 
@@ -35,6 +37,10 @@ Next come key setup and a file browser.
 - **Login checks** log in every 15 minutes with your keys, or a saved password. If a server refuses, the app marks it in the list and stops trying it, even after a restart, until you press Try Again or change its username, key or password. They never accept a new or changed host key.
 - **Reboot needed** comes from `/run/reboot-required`, from `needs-restarting` on the Red Hat family, or from comparing the running kernel with the newest one installed. If none of these can tell, as in a container, the app says so instead of guessing.
 - **The dashboard** installs nothing. A small `sh` loop reads `/proc` and `df` over one ssh connection, and ends when you close the dashboard or the connection drops.
+- **Copying files** never leaves half a file under the real name. Data goes into a hidden `.sshine-….part` file that takes the name once it's complete. If something with that name exists, the app asks first. A file that belongs to someone else isn't replaced if that would change its owner.
+- **Not everything is copied:** links to folders inside a folder you copy, pipes and other special files are skipped, and the app lists them. Finder's `.DS_Store` files are left out without a mention.
+- **Deleting on a server** is final, because servers have no Trash. The app asks first, and never follows a link out of the folder.
+- **Key setup** uses `ssh-keygen` and `ssh-copy-id`. It never replaces a key you have and never touches the server's sshd settings. You type passwords and passphrases in a small terminal, and SSHine doesn't store them. If you like, ssh keeps the passphrase in your Keychain.
 - **Servers behind a jump host** show as unknown unless login checks are on, because a direct check would prove nothing.
 - **Local network:** macOS asks for permission the first time. Without it, servers on your LAN show as unknown.
 - **No telemetry.** The app contacts your servers and nothing else.

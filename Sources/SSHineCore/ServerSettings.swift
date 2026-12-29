@@ -9,6 +9,8 @@ public struct ServerSettings: Hashable, Sendable {
     public var identityFile: String?
     /// True stops ssh offering every key in the agent.
     public var identitiesOnly: Bool?
+    /// Lets ssh keep a key's passphrase in the Keychain. Only Apple's ssh knows this.
+    public var useKeychain: Bool?
     /// "none" switches off a jump host set elsewhere.
     public var proxyJump: String?
     public var forwardAgent: Bool?
@@ -19,10 +21,10 @@ public struct ServerSettings: Hashable, Sendable {
     var extra: [String] = []
 
     public init(hostName: String? = nil, user: String? = nil, port: Int? = nil, identityFile: String? = nil,
-                identitiesOnly: Bool? = nil, proxyJump: String? = nil, forwardAgent: Bool? = nil,
+                identitiesOnly: Bool? = nil, useKeychain: Bool? = nil, proxyJump: String? = nil, forwardAgent: Bool? = nil,
                 compression: Bool? = nil, keepAlive: Int? = nil) {
         self.hostName = hostName; self.user = user; self.port = port; self.identityFile = identityFile
-        self.identitiesOnly = identitiesOnly; self.proxyJump = proxyJump; self.forwardAgent = forwardAgent
+        self.identitiesOnly = identitiesOnly; self.useKeychain = useKeychain; self.proxyJump = proxyJump; self.forwardAgent = forwardAgent
         self.compression = compression; self.keepAlive = keepAlive
     }
 
@@ -80,12 +82,16 @@ public struct ServerSettings: Hashable, Sendable {
         // ssh expands %h and so on in this path, so a real percent sign is doubled.
         if let identityFile { lines.append("IdentityFile \(Self.quoted(identityFile.replacingOccurrences(of: "%", with: "%%")))") }
         if let identitiesOnly { lines.append("IdentitiesOnly \(yesNo(identitiesOnly))") }
+        // Without the first line, an ssh from Homebrew would refuse to work with this file.
+        if let useKeychain { lines += [Self.ignoreKeychain, "UseKeychain \(yesNo(useKeychain))"] }
         if let proxyJump { lines.append("ProxyJump \(proxyJump)") }
         if let forwardAgent { lines.append("ForwardAgent \(yesNo(forwardAgent))") }
         if let compression { lines.append("Compression \(yesNo(compression))") }
         if let keepAlive { lines.append("ServerAliveInterval \(keepAlive)") }
         return lines + extra
     }
+
+    private static let ignoreKeychain = "IgnoreUnknown UseKeychain"
 
     static func quoted(_ text: String) -> String {
         guard text.contains(where: { " \t\\#=".contains($0) }) else { return text }
@@ -102,6 +108,8 @@ public struct ServerSettings: Hashable, Sendable {
         case "port" where value.flatMap(Int.init) != nil: port = value.flatMap(Int.init)
         case "identityfile" where value != nil && identityFile == nil: identityFile = value?.replacingOccurrences(of: "%%", with: "%")
         case "identitiesonly" where flag != nil: identitiesOnly = flag
+        case "usekeychain" where flag != nil: useKeychain = flag
+        case "ignoreunknown" where raw == Self.ignoreKeychain: break
         case "proxyjump" where value != nil: proxyJump = value
         case "forwardagent" where flag != nil: forwardAgent = flag
         case "compression" where flag != nil: compression = flag

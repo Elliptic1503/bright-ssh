@@ -8,8 +8,10 @@ final class LocalSSHD {
     private let process = Process()
     /// It can't check them, but it does count them.
     private let asksForPasswords: Bool
+    private let offersFiles: Bool
 
-    init(asksForPasswords: Bool = false) throws {
+    init(asksForPasswords: Bool = false, offersFiles: Bool = true) throws {
+        self.offersFiles = offersFiles
         self.asksForPasswords = asksForPasswords
         // Short, because it also holds control sockets.
         folder = NSTemporaryDirectory() + "bsshd-" + UUID().uuidString.prefix(6)
@@ -53,7 +55,7 @@ final class LocalSSHD {
         UsePAM no
         PasswordAuthentication \(asksForPasswords ? "yes" : "no")
         KbdInteractiveAuthentication no
-        Subsystem sftp internal-sftp
+        \(offersFiles ? "Subsystem sftp internal-sftp" : "")
         LogLevel VERBOSE
         """)
         process.executableURL = URL(fileURLWithPath: "/usr/sbin/sshd")
@@ -68,6 +70,9 @@ final class LocalSSHD {
     func stop() {
         guard process.isRunning else { return }
         process.terminate()
+        // Now and then sshd misses a signal that comes just after it has started.
+        for _ in 0..<50 where process.isRunning { usleep(20_000) }
+        if process.isRunning { kill(process.processIdentifier, SIGKILL) }
         process.waitUntilExit()
     }
 

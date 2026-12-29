@@ -9,11 +9,13 @@ final class PTYProcess: @unchecked Sendable {
     private var bytes: [UInt8] = []
     private var status: Int32?
 
-    init(_ executable: String, _ arguments: [String], environment: [String: String] = [:]) throws {
+    init(_ executable: String, _ arguments: [String], environment: [String: String] = [:], folder: String = "/") throws {
         let base = ["PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "HOME": NSHomeDirectory(), "TERM": "xterm-256color", "USER": NSUserName()]
         let argv = Self.cStrings([executable] + arguments)
         let envp = Self.cStrings(base.merging(environment) { $1 }.map { "\($0)=\($1)" })
         defer { for list in [argv, envp] { list.forEach { free($0) }; list.deallocate() } }
+        let place = strdup(folder)
+        defer { free(place) }
         let program = argv[0], argvStart = argv.baseAddress, envpStart = envp.baseAddress
         var size = winsize(ws_row: 40, ws_col: 200, ws_xpixel: 0, ws_ypixel: 0), master: Int32 = -1
         var none = sigset_t()
@@ -30,6 +32,7 @@ final class PTYProcess: @unchecked Sendable {
             signal(SIGHUP, SIG_DFL)
             signal(SIGTERM, SIG_DFL)
             sigprocmask(SIG_SETMASK, &none, nil)
+            if chdir(place) != 0 { _exit(126) }
             execve(program, argvStart, envpStart)
             _exit(127)
         }
