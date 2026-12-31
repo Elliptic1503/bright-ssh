@@ -8,30 +8,22 @@ struct MainView: View {
     var body: some View {
         @Bindable var model = model
         NavigationSplitView {
-            SidebarView().navigationSplitViewColumnWidth(min: 220, ideal: 270, max: 420)
+            SidebarView().navigationSplitViewColumnWidth(min: 190, ideal: 230, max: 400)
         } detail: {
             VStack(spacing: 0) {
                 if !model.deck.tabs.isEmpty { TabBar() }
                 if model.deck.broadcast.isOn { BroadcastBanner() }
-                if let tab = model.deck.tab {
-                    Group {
-                        switch tab.content {
-                        case .terminals: TerminalArea(tab: tab)
-                        case .dashboard(let stats): DashboardView(stats: stats, serverID: tab.serverID)
-                        case .files(let browser): FileBrowserView(browser: browser)
-                        case .waiting(let saved):
-                            WaitingPane(name: tab.name ?? "", detail: saved.folder ?? saved.kind.title, symbol: saved.kind.symbol, action: "open it again") { model.deck.wake(tab.id) }
-                        }
-                    }
-                    .id(tab.id).navigationTitle(tab.name ?? model.deck.pane?.name ?? "SSHine")
-                } else {
-                    details.frame(maxWidth: .infinity, maxHeight: .infinity)
-                }
+                content.frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+            .navigationTitle(title).navigationSubtitle(subtitle)
+            .toolbar { toolbar }
+            .inspector(isPresented: Binding(get: { model.state.showsInspector }, set: { model.setShowsInspector($0) })) {
+                inspector.inspectorColumnWidth(min: 270, ideal: 300, max: 420)
             }
         }
+        .overlay { if model.showsOpener { Opener() } }
         .onAppear { model.setWindowOpen(true) }
         .onDisappear { model.setWindowOpen(false) }
-        .onChange(of: model.selection) { if model.selection != nil { model.deck.selected = nil } }
         .sheet(item: $model.settingsRequest) { ServerSettingsSheet(server: $0) }
         .sheet(item: $model.keyRequest) { KeySetupSheet(server: $0, model: model) }
         .sheet(item: $model.connectAsRequest) { ConnectAsSheet(server: $0) }
@@ -46,13 +38,6 @@ struct MainView: View {
         } message: { _ in
             Text(isClosingCopy ? "It's still copying. Files that aren't finished won't be kept." : "Programs running in it will be stopped, unless they run in tmux or screen.")
         }
-        .toolbar {
-            ToolbarItem(placement: .principal) { QuickConnectField() }
-            ToolbarItem {
-                Button("Check Now", systemImage: "arrow.clockwise") { model.checkAll() }
-                    .help("Check every server now (⌘R)")
-            }
-        }
         .alert("New Group", isPresented: Binding(get: { model.newGroupRequest != nil }, set: { if !$0 { model.newGroupRequest = nil } }),
                presenting: model.newGroupRequest) { request in
             TextField("Name", text: $newGroupName)
@@ -62,19 +47,63 @@ struct MainView: View {
         .alert("SSHine", isPresented: Binding(get: { model.errorMessage != nil }, set: { if !$0 { model.errorMessage = nil } }),
                presenting: model.errorMessage) { _ in Button("OK") {} } message: { Text($0) }
     }
-}
 
-extension MainView {
-    @ViewBuilder private var details: some View {
-        if let server = model.server(model.selection) {
-            ServerDetailView(server: server).id(server.id)
-        } else {
-            ContentUnavailableView {
-                Label("No Server Selected", systemImage: "sun.max")
-            } description: {
-                Text("Double-click a server to connect, or press ⌘K and type user@host to connect to a new one.")
+    // MARK: Content
+
+    @ViewBuilder private var content: some View {
+        if let tab = model.deck.tab {
+            Group {
+                switch tab.content {
+                case .terminals: TerminalArea(tab: tab)
+                case .dashboard(let stats): DashboardView(stats: stats, serverID: tab.serverID)
+                case .files(let browser): FileBrowserView(browser: browser)
+                case .waiting(let saved):
+                    WaitingPane(name: tab.name ?? "", detail: saved.folder ?? saved.kind.title, symbol: saved.kind.symbol, action: "open it again") { model.deck.wake(tab.id) }
+                }
             }
+            .id(tab.id)
+        } else if case .server(let id) = model.page, let server = model.server(id) {
+            ServerPage(server: server).id(id)
+        } else { OverviewView() }
+    }
+
+    @ViewBuilder private var inspector: some View {
+        if let server = model.current { ServerDetailView(server: server).id(server.id) } else {
+            ContentUnavailableView("No server selected", systemImage: "sidebar.right")
         }
+    }
+
+    @ToolbarContentBuilder private var toolbar: some ToolbarContent {
+        ToolbarItem { OpenerButton { model.showsOpener = true } }
+        ToolbarSpacer(.fixed)
+        ToolbarItem {
+            Button("Files", systemImage: "folder") { if let server = model.current { model.openFiles(server) } }
+                .disabled(model.current == nil).help("Files (⌘E)")
+        }
+        ToolbarSpacer(.fixed)
+        ToolbarItem {
+            Button("Inspector", systemImage: "sidebar.right") { model.setShowsInspector(!model.state.showsInspector) }.help("Settings and keys of this server (⌘I)")
+        }
+    }
+
+    // MARK: Titles
+
+    private var servers: [String] {
+        guard let tab = model.deck.tab else { return [] }
+        return (tab.name.map { [$0] } ?? model.deck.panes(of: tab).map(\.name)).removingRepeats()
+    }
+
+    private var title: String {
+        guard model.deck.tab != nil else { return model.current?.displayName ?? "Overview" }
+        let first = model.deck.tab?.name ?? model.deck.pane?.name ?? ""
+        return servers.count > 1 ? "\(first) + \(servers.count - 1)" : first
+    }
+
+    private var subtitle: String {
+        if servers.count > 1 { return "\(servers.count) servers" }
+        if let server = model.current { return model.state.group(of: server.id)?.name ?? "" }
+        let count = model.visibleServers.count
+        return model.deck.tab != nil || !model.hasLoaded ? "" : count == 1 ? "1 server" : "\(count) servers"
     }
 
     private var isClosingCopy: Bool {
@@ -85,37 +114,5 @@ extension MainView {
     private var closeTitle: String {
         if case .tab = model.deck.closeRequest { return "Close this tab?" }
         return "Close this terminal?"
-    }
-}
-
-struct QuickConnectField: View {
-    @Environment(AppModel.self) private var model
-    @State private var text = ""
-    @State private var problem: String?
-    @FocusState private var isFocused: Bool
-
-    var body: some View {
-        HStack(spacing: 6) {
-            Image(systemName: "bolt.horizontal").foregroundStyle(.secondary)
-            TextField("Quick connect: user@host:port", text: $text)
-                .textFieldStyle(.plain)
-                .autocorrectionDisabled()
-                .focused($isFocused)
-                .onSubmit(submit)
-                .onChange(of: text) { problem = nil }
-        }
-        .padding(.horizontal, 10)
-        .frame(minWidth: 200, idealWidth: 280, maxWidth: 340)
-        .help("Connect to a server by typing user@host:port (⌘K)")
-        .popover(isPresented: Binding(get: { problem != nil }, set: { if !$0 { problem = nil } }), arrowEdge: .bottom) {
-            Text(problem ?? "").padding(12)
-        }
-        .onChange(of: model.quickConnectFocusRequests) { isFocused = true }
-    }
-
-    private func submit() {
-        guard !text.trimmingCharacters(in: .whitespaces).isEmpty else { return }
-        problem = model.quickConnect(text)
-        if problem == nil { text = ""; isFocused = false }
     }
 }

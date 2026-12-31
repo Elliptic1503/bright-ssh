@@ -16,22 +16,27 @@ final class AppModel {
     /// False while nothing of the app can be seen, so that nothing needs to move.
     private(set) var isVisible = true
     private(set) var state: SavedState
-    var selection: Server.ID?
-    var search = ""
+    /// What's shown while no tab is.
+    enum Page: Hashable { case overview, server(Server.ID) }
+    private(set) var page = Page.overview
     var showsHidden = false
     var errorMessage: String?
     /// Set to ask for a group name. The server, if any, moves into the new group.
     var newGroupRequest: NewGroupRequest?
-    var quickConnectFocusRequests = 0
-    var searchFocusRequests = 0
+    /// True while the field for opening something is on screen.
+    var showsOpener = false {
+        didSet { if showsOpener, !oldValue { EarlyKeys.hold() } }
+    }
+    /// Goes up when the overview should get the keyboard.
+    private(set) var overviewFocusRequests = 0
 
     /// Set to show the settings or password sheet for a server.
     var settingsRequest: Server?
     var passwordRequest: PasswordAccount?
     var connectAsRequest: Server?
     var keyRequest: Server?
-    /// Set to a server whose keys should be compared as soon as its details appear.
-    var compareRequest: Server.ID?
+    /// Set to compare a server's host keys with the ones stored here.
+    var compareRequest: Server?
     /// Set to show the sheet for a new snippet, or for changing one.
     var snippetRequest: SnippetRequest?
     var showsSnippets = false
@@ -61,6 +66,8 @@ final class AppModel {
     @ObservationIgnored private let pathMonitor = NWPathMonitor()
     @ObservationIgnored private var observers: [any NSObjectProtocol] = []
     @ObservationIgnored private var savingSession: Task<Void, Never>?
+    /// True from when someone asks for a check until it's done. Routine checks say nothing.
+    private(set) var isCheckingAll = false
 
     init(options: LaunchOptions = .current) {
         self.options = options
@@ -106,7 +113,7 @@ final class AppModel {
             for await reports in updates { self?.receive(reports) }
         }
         Task { [weak self, updates = loginMonitor.updates] in
-            for await logins in updates { self?.logins = logins }
+            for await logins in updates { self?.logins = logins; self?.noteConcerns() }
         }
         Task { [weak self, updates = pool.keyExchanges] in
             for await (target, exchange) in updates { self?.note(exchange, for: target) }
@@ -114,6 +121,7 @@ final class AppModel {
         Task { [weak self, updates = pool.stopUpdates] in
             for await stops in updates {
                 self?.change { $0.loginStops = stops.map { .init(target: $0, problem: $1) }.sorted { $0.target.display < $1.target.display } }
+                self?.noteConcerns()
             }
         }
         let center = NSWorkspace.shared.notificationCenter
@@ -129,8 +137,8 @@ final class AppModel {
         observers.append(NotificationCenter.default.addObserver(forName: NSApplication.didChangeOcclusionStateNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.isVisible = NSApp.occlusionState.contains(.visible) }
         })
-        pathMonitor.pathUpdateHandler = { [monitor] path in
-            let available = path.status == .satisfied
+        pathMonitor.pathUpdateHandler = { [monitor, pretendsToBeOffline = options.pretendsToBeOffline] path in
+            let available = path.status == .satisfied && !pretendsToBeOffline
             Task {
                 await monitor.setNetworkAvailable(available)
                 await loginMonitor.setNetworkAvailable(available)
@@ -145,6 +153,8 @@ final class AppModel {
     private func receive(_ new: [Endpoint: CheckReport]) {
         let old = reports
         reports = new
+        if isCheckingAll, !new.values.contains(where: \.isChecking) { isCheckingAll = false }
+        noteConcerns()
         // A server that has just come back may have rebooted, so what the last login check said is out of date.
         let back = new.filter { $0.value.outcome?.saysOnline == true && old[$0.key]?.outcome?.saysOffline == true }.keys
         if !back.isEmpty {
@@ -230,40 +240,91 @@ final class AppModel {
     private func show(_ snapshot: CatalogSnapshot) {
         self.snapshot = snapshot
         hasLoaded = true
-        if let selection, server(selection) == nil { self.selection = nil }
+        details = RowDetail.all(snapshot.servers)
+        // A server that was just typed isn't in the list until the next load.
+        if case .server(let id) = page, server(id) == nil { page = .overview }
         updateMonitoredEndpoints()
+        noteConcerns()
     }
 
-    struct Section: Identifiable {
-        enum Kind: Hashable { case group(UUID), ungrouped, hidden }
-        let kind: Kind
-        let title: String
-        let servers: [Server]
-        var id: Kind { kind }
-    }
-
-    var sections: [Section] {
-        let matching = snapshot.servers.filter { $0.matches(search: search) }
-            .sorted { $0.displayName.localizedStandardCompare($1.displayName) == .orderedAscending }
-        let visible = matching.filter { !state.hidden.contains($0.id) }
-        var sections = state.groups.map { group in
-            Section(kind: .group(group.id), title: group.name, servers: visible.filter { group.servers.contains($0.id) })
-        }
-        // Empty groups stay visible so servers can be dropped on them, except while searching.
-        if !search.isEmpty { sections.removeAll { $0.servers.isEmpty } }
-        let grouped = Set(state.groups.flatMap(\.servers))
-        let rest = visible.filter { !grouped.contains($0.id) }
-        if !rest.isEmpty { sections.append(Section(kind: .ungrouped, title: sections.isEmpty ? "Servers" : "Other Servers", servers: rest)) }
-        if showsHidden {
-            let hidden = matching.filter { state.hidden.contains($0.id) }
-            if !hidden.isEmpty { sections.append(Section(kind: .hidden, title: "Hidden", servers: hidden)) }
-        }
-        return sections
-    }
+    /// What tells a server apart from the others, if its name doesn't.
+    private(set) var details: [Server.ID: String] = [:]
+    var sections: [ServerSection] { ServerSection.all(snapshot.servers, state: state, showsHidden: showsHidden) }
+    var visibleServers: [Server] { snapshot.servers.filter { !state.hidden.contains($0.id) } }
 
     var hiddenCount: Int { snapshot.servers.count { state.hidden.contains($0.id) } }
 
     func server(_ id: Server.ID?) -> Server? { id.flatMap { id in snapshot.servers.first { $0.id == id } } }
+
+    // MARK: What's shown
+
+    /// The page or tab on screen. The sidebar always agrees with it.
+    var shown: Page { deck.currentServerID.map { .server($0) } ?? page }
+
+    /// The server that menus, the inspector and the toolbar are about.
+    var current: Server? { if case .server(let id) = shown { server(id) } else { nil } }
+
+    /// Goes to a server's tab if it has one, and to its page if not.
+    func show(_ new: Page, takesKeyboard: Bool = false) {
+        if case .server(let id) = new, deck.show(server: id, takesKeyboard: takesKeyboard) { return }
+        page = new
+        deck.show(nil)
+    }
+
+    func showOverview() {
+        show(.overview)
+        overviewFocusRequests += 1
+    }
+
+    /// Gives the keyboard back to the page that's shown.
+    func focusPage() { overviewFocusRequests += 1 }
+
+    // MARK: What needs attention
+
+    func concerns(of server: Server) -> [Concern] {
+        guard !state.hidden.contains(server.id) else { return [] }
+        return Concern.all(status: status(of: server), login: lastLogin(of: server), disk: state.fullDisks[server.id])
+    }
+
+    func since(_ concern: Concern, _ server: Server) -> Date? { state.concerns.start(of: concern.kind, for: server.id) }
+
+    func mark(of server: Server) -> Mark { mark(of: server, concerns(of: server)) }
+
+    func mark(of server: Server, _ concerns: [Concern]) -> Mark {
+        concerns.first.map { .concern($0.kind) } ?? (status(of: server).state == .unknown ? .unknown : .online)
+    }
+
+    /// A changed host key counts wherever it was found. Other refusals only matter to login checks, because
+    /// a terminal can still ask for a password.
+    private func lastLogin(of server: Server) -> LoginReport? {
+        if let login = login(of: server) { return login }
+        let hasChangedKey = state.loginStops.contains { $0.target == server.target && $0.problem == .hostKeyChanged }
+            || deck.panes.values.contains { $0.serverID == server.id && $0.phase == .ended(.hostKeyChanged) }
+        return hasChangedKey ? LoginReport(problem: .hostKeyChanged) : nil
+    }
+
+    /// Remembers when each problem was first seen. Most checks find nothing new, and then nothing is saved.
+    func noteConcerns() {
+        var log = state.concerns
+        for server in visibleServers {
+            let noticeable = Concern.noticeable(status: status(of: server), login: login(of: server), checksLogins: state.loginChecks.contains(server.id))
+            log.note(concerns(of: server), noticeable: noticeable, for: server.id)
+        }
+        if log != state.concerns { change { $0.concerns = log } }
+    }
+
+    /// Live numbers are the only thing that looks at disks, so what they saw last is kept.
+    func note(_ disks: [StatsFrame.Disk], on target: SSHTarget) {
+        guard !disks.isEmpty else { return }
+        let warning = DiskWarning(disks, seen: .now)
+        for server in snapshot.servers where server.target == target {
+            let old = state.fullDisks[server.id]
+            // The size changes all the time, but it's only worth saving once it would look different.
+            guard old?.mount != warning?.mount || old?.space.fraction.wholePercent != warning?.space.fraction.wholePercent else { continue }
+            change { $0.fullDisks[server.id] = warning }
+            noteConcerns()
+        }
+    }
 
     // MARK: Status
 
@@ -400,7 +461,10 @@ final class AppModel {
     /// With the window closed nobody can see a dashboard, so its loop on the server has to stop as well.
     func setWindowOpen(_ isOpen: Bool) { liveStats.values.forEach { isOpen ? $0.start() : $0.stop() } }
 
-    func checkAll() { checkNow(snapshot.servers) }
+    func checkAll() {
+        isCheckingAll = visibleServers.contains(where: canCheck)
+        checkNow(snapshot.servers)
+    }
 
     // MARK: Saved state
 
@@ -417,11 +481,24 @@ final class AppModel {
 
     func setHidden(_ hidden: Bool, _ server: Server.ID) {
         change { if hidden { $0.hidden.insert(server) } else { $0.hidden.remove(server) } }
-        if hidden, !showsHidden, selection == server { selection = nil }
+        if hidden, !showsHidden, page == .server(server) { page = .overview }
         updateMonitoredEndpoints()
     }
 
-    func move(_ server: Server.ID, toGroup group: UUID?) { change { $0.move(server, toGroup: group) } }
+    /// Also takes it out of the pinned ones, because that's where someone dragged it from.
+    func move(_ server: Server.ID, toGroup group: UUID?, before next: Server.ID? = nil) {
+        change { $0.unpin(server); $0.move(server, toGroup: group, before: next) }
+    }
+
+    func pin(_ server: Server.ID, before next: Server.ID? = nil) { change { $0.pin(server, before: next) } }
+    func unpin(_ server: Server.ID) { change { $0.unpin(server) } }
+
+    func moveGroup(_ id: UUID, by offset: Int) {
+        change { state in
+            guard let index = state.groups.firstIndex(where: { $0.id == id }), state.groups.indices.contains(index + offset) else { return }
+            state.groups.swapAt(index, index + offset)
+        }
+    }
 
     func addGroup(named name: String, containing server: Server.ID?) {
         let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -448,44 +525,63 @@ final class AppModel {
 
     // MARK: Connecting
 
-    /// Returns a message if the text can't be used.
-    func quickConnect(_ text: String) -> String? {
-        let target: SSHTarget
-        do { target = try SSHTarget(quickConnect: text) } catch { return error.localizedDescription }
-        let token = HostToken(host: target.host, port: target.port ?? 22)
+    /// Connects to something that was typed, which may be a server in the list or a new one.
+    func connect(toTyped target: SSHTarget, inSplit: Bool = false) {
+        let token = HostToken(host: target.host, port: target.port ?? 22), id: Server.ID
         if let existing = snapshot.servers.first(where: {
             $0.name.lowercased() == token.text || $0.otherNames.contains { $0.lowercased() == token.text } || $0.id == token.text
         }) {
-            selection = existing.id
+            id = existing.id
         } else {
             change { state in
                 state.added.removeAll { HostToken(host: $0.host, port: $0.port ?? 22) == token }
                 state.added.append(target)
             }
             reload()
-            selection = token.text
+            id = token.text
         }
         // The new row isn't in the list yet, and typed options count even for a known server.
-        var server = snapshot.servers.first { $0.id == selection }
-            ?? Server(typed: target)
+        var server = snapshot.servers.first { $0.id == id } ?? Server(typed: target)
         if target.user != nil || target.port != nil { server.target = target }
-        deck.open(server)
-        return nil
+        connect(to: server, inSplit: inSplit)
     }
 
-    func connect(to server: Server) { deck.open(server) }
+    /// Always a new terminal.
+    func connect(to server: Server, inSplit: Bool = false) {
+        change { $0.opened(server.id) }
+        if inSplit { deck.openInSplit(server) } else { deck.open(server) }
+    }
+
+    /// Goes to the terminal that's already open, or opens one.
+    func open(_ server: Server) {
+        if deck.show(terminalOf: server) { change { $0.opened(server.id) } } else { connect(to: server) }
+    }
+
+    func openFiles(_ server: Server) {
+        change { $0.opened(server.id) }
+        deck.openFiles(server)
+    }
 
     func connect(to server: Server, as user: String) {
         do {
             var server = server
             server.target = try SSHTarget(host: server.target.host, user: user, port: server.target.port)
-            deck.open(server)
+            connect(to: server)
         } catch { errorMessage = error.localizedDescription }
     }
 
-    func showDetails(ofServer id: Server.ID) { selection = id; deck.selected = nil }
+    func compareKeys(ofServer id: Server.ID) { compareRequest = server(id) }
 
-    func compareKeys(ofServer id: Server.ID) { compareRequest = id; showDetails(ofServer: id) }
+    /// Stored keys are gone, so what the server offers next is new and gets looked at by a person.
+    func removeHostKeys(of server: Server) async {
+        do {
+            try await hostKeyTool.removeKeys(of: server)
+            loginChanged(for: server.target)
+        } catch { errorMessage = error.localizedDescription }
+        reload()
+    }
+
+    func setShowsInspector(_ shows: Bool) { if shows != state.showsInspector { change { $0.showsInspector = shows } } }
 
     func environment() async -> [String: String] { await loginEnvironment.value }
 
@@ -526,9 +622,9 @@ final class AppModel {
         if let ownName {
             self.change { $0.rename(server.id, to: ownName) }
             deck.renameServer(server.id, to: ownName)
+            if page == .server(server.id) { page = .server(ownName) }
         }
         await reloadNow()
-        if let ownName { selection = ownName }
         // The shared connection may still use the old settings, which may even lead to another machine.
         await pool.retire(server.target)
         keyExchanges[server.target.withoutUser] = nil

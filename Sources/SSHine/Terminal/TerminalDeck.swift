@@ -65,8 +65,16 @@ final class TerminalDeck {
 
     private(set) var tabs: [Tab] = [] { didSet { model.sessionChanged() } }
     private(set) var panes: [UUID: TerminalPane] = [:]
-    /// Nil shows the selected server's details instead of a terminal.
-    var selected: Tab.ID? { didSet { if selected != oldValue { focusTerminal(); model.sessionChanged() } } }
+    /// Nil while the overview or a server's page is shown.
+    private(set) var selected: Tab.ID? {
+        didSet {
+            guard selected != oldValue else { return }
+            if let oldValue { left = oldValue }
+            model.sessionChanged()
+        }
+    }
+    /// Whether the keyboard is in a terminal, rather than in the sidebar or a field.
+    private(set) var hasKeyboard = false
     /// Set to ask before closing something that's connected.
     var closeRequest: CloseRequest?
     private(set) var broadcast = Broadcast()
@@ -75,9 +83,15 @@ final class TerminalDeck {
 
     @ObservationIgnored unowned var model: AppModel!
     @ObservationIgnored private var reconnecting = ReconnectQueue([])
+    /// False while someone walks through the sidebar with the arrow keys. The next one mustn't end up in a shell.
+    @ObservationIgnored private(set) var takesKeyboard = true
+    @ObservationIgnored private var left: Tab.ID?
 
     var tab: Tab? { tabs.first { $0.id == selected } }
+    /// The tab to go back to from the overview or a server's page.
+    var lastShown: Tab.ID? { left.flatMap { id in tabs.contains { $0.id == id } ? id : nil } ?? tabs.first?.id }
     var pane: TerminalPane? { tab.flatMap { panes[$0.focused] } }
+    var currentServerID: Server.ID? { tab.flatMap { $0.serverID ?? panes[$0.focused]?.serverID } }
     var connectedCount: Int { panes.values.count { $0.isConnected } }
     var browsers: [FileBrowser] { tabs.compactMap(\.browser) }
 
@@ -90,6 +104,13 @@ final class TerminalDeck {
     func open(_ server: Server) {
         let pane = add(server)
         insert(Tab(tree: .pane(pane.id), focused: pane.id))
+    }
+
+    /// Another server next to the current terminal, along the longer side.
+    func openInSplit(_ server: Server) {
+        guard let current = pane else { return open(server) }
+        let size = current.isWaiting ? .zero : current.view.bounds.size
+        split(size.width > size.height * 1.4 ? .sideBySide : .stacked, adding: server)
     }
 
     /// Logs in to the server in the background, or shows the dashboard that's already open.
@@ -106,8 +127,43 @@ final class TerminalDeck {
 
     private func show(_ kind: SavedSession.Tab.Kind, of server: Server) -> Bool {
         guard let tab = tabs.first(where: { $0.kind == kind && $0.target == server.target }) else { return false }
-        selected = tab.id
+        show(tab.id)
         wake(tab.id)
+        return true
+    }
+
+    /// Nil leaves the tabs, for the overview or a server's page.
+    func show(_ tab: Tab.ID?, takesKeyboard: Bool = true) {
+        self.takesKeyboard = takesKeyboard
+        selected = tab
+        if tab != nil, takesKeyboard { focusTerminal() }
+    }
+
+    /// Goes to a tab of this server, preferably the one that's shown already. False if there's none.
+    func show(server id: Server.ID, takesKeyboard: Bool) -> Bool {
+        if currentServerID == id {
+            if takesKeyboard { show(selected) }
+            return true
+        }
+        let own = tab.map { [$0] } ?? []
+        for tab in own + tabs {
+            if tab.serverID == id { show(tab.id, takesKeyboard: takesKeyboard); return true }
+            guard let pane = panes(of: tab).first(where: { $0.serverID == id }) else { continue }
+            didFocus(pane.id)
+            show(tab.id, takesKeyboard: takesKeyboard)
+            return true
+        }
+        return false
+    }
+
+    /// Goes to a terminal with this login, and reconnects it if it's one from the last time.
+    func show(terminalOf server: Server) -> Bool {
+        let open = allPanes.filter { $0.serverID == server.id && $0.target == server.target }
+        guard let next = open.first(where: { $0.id == pane?.id }) ?? open.first(where: \.isConnected) ?? open.first,
+              let tab = tabs.first(where: { $0.tree.panes.contains(next.id) }) else { return false }
+        didFocus(next.id)
+        show(tab.id)
+        if next.isWaiting { next.reconnect() }
         return true
     }
 
@@ -120,13 +176,17 @@ final class TerminalDeck {
         // Next to the current tab, as in Safari.
         let index = tabs.firstIndex { $0.id == selected }.map { $0 + 1 } ?? tabs.count
         tabs.insert(tab, at: index)
-        selected = tab.id
+        show(tab.id)
     }
 
     /// Another terminal for the same server, in the same tab.
     func split(_ axis: PaneTree.Axis) {
-        guard let index = tabs.firstIndex(where: { $0.id == selected }), let current = pane,
-              let server = model.server(current.serverID) else { return }
+        guard let current = pane, let server = model.server(current.serverID) else { return }
+        split(axis, adding: server)
+    }
+
+    private func split(_ axis: PaneTree.Axis, adding server: Server) {
+        guard let index = tabs.firstIndex(where: { $0.id == selected }), let current = pane else { return }
         let new = add(server)
         tabs[index].tree = tabs[index].tree.splitting(current.id, axis, adding: new.id)
         tabs[index].focused = new.id
@@ -177,9 +237,9 @@ final class TerminalDeck {
             case .files(let browser): browser.close()
             case .terminals, .waiting: break
             }
-            if selected == tab.id { selected = tabs.isEmpty ? nil : tabs[min(index, tabs.count - 1)].id }
+            if tabs.isEmpty { model.show(.overview) } else if selected == tab.id { show(tabs[min(index, tabs.count - 1)].id) }
         }
-        focusTerminal()
+        if takesKeyboard { focusTerminal() }
     }
 
     // MARK: Moving around
@@ -188,6 +248,12 @@ final class TerminalDeck {
     func didFocus(_ pane: UUID) {
         guard let index = tabs.firstIndex(where: { $0.tree.panes.contains(pane) }), tabs[index].focused != pane else { return }
         tabs[index].focused = pane
+    }
+
+    /// Called when the keyboard goes to a terminal, or leaves it.
+    func keyboardMoved(to pane: UUID?) {
+        if let pane { takesKeyboard = true; didFocus(pane) }
+        if hasKeyboard != (pane != nil) { hasKeyboard = pane != nil }
     }
 
     func focus(_ direction: PaneTree.Direction) {
@@ -200,10 +266,8 @@ final class TerminalDeck {
     func selectTab(offset: Int) {
         guard !tabs.isEmpty else { return }
         let current = tabs.firstIndex { $0.id == selected } ?? (offset > 0 ? -1 : 0)
-        selected = tabs[(current + offset + tabs.count) % tabs.count].id
+        show(tabs[(current + offset + tabs.count) % tabs.count].id)
     }
-
-    func selectTab(number: Int) { if tabs.indices.contains(number - 1) { selected = tabs[number - 1].id } }
 
     func setFraction(_ fraction: Double, of split: UUID) {
         guard let index = tabs.firstIndex(where: { $0.id == selected }) else { return }

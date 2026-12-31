@@ -66,7 +66,7 @@ struct StatsStrip: View {
                 item("clock", "up \(DashboardView.duration(frame.uptime))", "Time since the last start")
             }
             if case .needed(let reason) = stats.system?.reboot {
-                Label("Reboot needed", systemImage: ServerState.rebootNeeded.symbol).labelStyle(.titleAndIcon).help(reason)
+                Label("Reboot needed", systemImage: Concern.Kind.rebootNeeded.symbol).labelStyle(.titleAndIcon).help(reason)
             }
         }
         .fixedSize()

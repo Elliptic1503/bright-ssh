@@ -1,16 +1,6 @@
 import SSHineCore
 import SwiftUI
 
-extension Color {
-    /// Only broadcast uses this colour. Orange and red already mean that something needs attention.
-    static let broadcast = Color(nsColor: NSColor(name: nil) { appearance in
-        appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? NSColor(srgbRed: 0.95, green: 0.33, blue: 0.56, alpha: 1)
-            : NSColor(srgbRed: 0.76, green: 0.09, blue: 0.36, alpha: 1)
-    })
-    /// Dark enough for white text in both appearances.
-    static let broadcastBanner = Color(.sRGB, red: 0.76, green: 0.09, blue: 0.36)
-}
-
 let broadcastSymbol = "antenna.radiowaves.left.and.right"
 
 private func terminals(_ count: Int) -> String { "\(count) terminal\(count == 1 ? "" : "s")" }
@@ -42,7 +32,7 @@ struct BroadcastBanner: View {
         }
         .foregroundStyle(.white)
         .padding(.horizontal, 12).padding(.vertical, 6)
-        .background(Color.broadcastBanner)
+        .background(Color.broadcastBar)
         .environment(\.colorScheme, .dark)
         .accessibilityElement(children: .combine)
     }
@@ -69,7 +59,7 @@ struct BroadcastBadge: View {
         case .receiving:
             Button { model.deck.setLeftOut(true, pane) } label: {
                 Label("Receiving", systemImage: broadcastSymbol).foregroundStyle(.white)
-                    .padding(.horizontal, 7).padding(.vertical, 1).background(Color.broadcastBanner, in: .capsule)
+                    .padding(.horizontal, 7).padding(.vertical, 1).background(Color.broadcastBar, in: .capsule)
             }
             .buttonStyle(.plain).help("Click to leave this terminal out (⌥⌘I)")
         case .leftOut:
@@ -126,7 +116,7 @@ struct SendSheet: View {
                 Button("Cancel", role: .cancel) { model.deck.sendRequest = nil; model.deck.focusTerminal() }.keyboardShortcut(.cancelAction)
                 // Not plain Return: many people press it straight after pasting, without looking.
                 Button("\(verb) in \(terminals(targets.count).capitalized)") { model.deck.sendRequest = nil; model.deck.perform(request) }
-                    .buttonStyle(.borderedProminent).tint(.broadcastBanner)
+                    .buttonStyle(.borderedProminent).tint(.broadcastBar)
                     .keyboardShortcut(.return, modifiers: .command).disabled(targets.isEmpty).help("⌘↩")
             }
         }

@@ -60,7 +60,7 @@ struct RebootLabel: View {
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
             switch need {
-            case .needed: Image(systemName: ServerState.rebootNeeded.symbol).foregroundStyle(.white, .orange)
+            case .needed: Image(systemName: Concern.Kind.rebootNeeded.symbol).foregroundStyle(Color.warning)
             case .notNeeded: Image(systemName: "checkmark.circle").foregroundStyle(.secondary)
             case .unknown: Image(systemName: "questionmark.circle.dashed").foregroundStyle(.secondary)
             }
@@ -108,7 +108,7 @@ struct LoginProblemView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Label(problem.explanation + ServerStatus.when(date, "Tried"), systemImage: problem == .hostKeyChanged ? "exclamationmark.octagon.fill" : "exclamationmark.triangle.fill")
+            Label(problem.explanation + When.sentence(date, "Tried"), systemImage: problem == .hostKeyChanged ? "exclamationmark.octagon.fill" : "exclamationmark.triangle.fill")
                 .foregroundStyle(problem == .hostKeyChanged ? .red : .primary)
                 .symbolRenderingMode(.multicolor).fixedSize(horizontal: false, vertical: true)
             HStack {

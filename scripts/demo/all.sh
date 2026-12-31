@@ -46,7 +46,7 @@ host() { printf 'Host %s\n  HostName %s\n  Port %s\n  User %s\n\n' "$1" "$2" "$3
   host "$long" 127.0.0.1 "$(port long)" deploy
   host attic 192.0.2.44 22 alice; host printer-pi printer.invalid 22 pi; host closed-shop 127.0.0.1 $((base + 99)) alice
   printf 'Host inner-db\n  HostName inner-db\n  User postgres\n  ProxyJump aurora\n\n'
-  for ((i = 0; i < extra; i++)); do host "node-$(printf %02d $((i + 1)))" 127.0.0.1 $((base + 100 + i)) admin; done
+  for ((i = 0; i < extra; i++)); do host "node-$(printf %02d $((i + 1)))" 127.0.0.1 $((base + 100 + i)) alice; done
   printf 'Host *\n  User alice\n  UserKnownHostsFile "%s"\n  GlobalKnownHostsFile /dev/null\n  IdentityFile "%s"\n  IdentitiesOnly yes\n  IdentityAgent none\n' "$demo/known_hosts" "$demo/user_key"
 } > "$demo/config"
 
@@ -70,7 +70,7 @@ done
 
 nodes=; for ((i = 0; i < extra; i++)); do nodes+="${nodes:+,}\"node-$(printf %02d $((i + 1)))\""; done
 cat > "$demo/sshine-state/state.json" <<JSON
-{"groups":[
+{"pinned":["aurora","media","cruncher"],"groups":[
  {"id":"6F0E8C1A-0000-4000-8000-000000000001","name":"Home","servers":["media","backup","attic","printer-pi","gateway"]},
  {"id":"6F0E8C1A-0000-4000-8000-000000000002","name":"Production","servers":["aurora","lighthouse","inner-db","cruncher","$long"]},
  {"id":"6F0E8C1A-0000-4000-8000-000000000003","name":"Testing","servers":["staging","replaced","slowpoke","closed-shop"${nodes:+,$nodes}]}],

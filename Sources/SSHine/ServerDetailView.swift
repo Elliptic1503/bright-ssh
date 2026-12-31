@@ -25,27 +25,16 @@ struct ServerDetailView: View {
             .frame(maxWidth: .infinity)
         }
         .scrollPosition($position)
-        .background(alignment: .top) {
-            LinearGradient(colors: [status.state.colour.opacity(0.16), .clear], startPoint: .top, endPoint: .bottom)
-                .frame(height: 220).ignoresSafeArea()
-        }
-        .navigationTitle(server.displayName)
     }
 
     private func header(_ status: ServerStatus) -> some View {
         HStack(alignment: .top, spacing: 16) {
-            StatusBadge(status: status, size: 40)
+            MarkView(mark: model.mark(of: server), size: 24)
             VStack(alignment: .leading, spacing: 4) {
                 Text(server.displayName).font(.largeTitle.bold()).textSelection(.enabled)
                 Text(status.summary).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 if model.isChecking(server) { Text("Checking now…").font(.caption).foregroundStyle(.secondary) }
-                HStack(spacing: 10) {
-                    Button("Connect", systemImage: "terminal") { model.connect(to: server) }.buttonStyle(.glassProminent)
-                    Button("Files", systemImage: "folder") { model.deck.openFiles(server) }
-                    Button("Dashboard", systemImage: "gauge.with.dots.needle.bottom.50percent") { model.deck.openDashboard(server) }
-                    Button("Settings…", systemImage: "slider.horizontal.3") { model.settingsRequest = server }
-                }
-                .controlSize(.large).padding(.top, 8)
+                Button("Settings…") { model.settingsRequest = server }
             }
             Spacer(minLength: 0)
         }
@@ -121,6 +110,34 @@ struct ServerDetailView: View {
         case .config(let file, let line): "\((file as NSString).abbreviatingWithTildeInPath), line \(line)"
         case .knownHosts: "known_hosts"
         case .added: "Added with Quick Connect"
+        }
+    }
+}
+
+/// How the last login agreed on its secret, and what that means.
+struct KeyExchangeLabel: View {
+    let exchange: KeyExchange
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            switch exchange.isPostQuantum {
+            case true?: Image(systemName: "checkmark.circle").foregroundStyle(.secondary)
+            case false?: Image(systemName: KeyExchange.classicalSymbol).foregroundStyle(.orange)
+            case nil: EmptyView()
+            }
+            Text(text).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private var text: String {
+        switch exchange.isPostQuantum {
+        case true?: "Post-quantum, with \(exchange.name)"
+        case false?: """
+            Not post-quantum yet, with \(exchange.name). A quantum computer may one day read what someone records today. \
+            OpenSSH 9.0 or later on the server usually fixes this.
+            """
+        case nil: exchange.name
         }
     }
 }

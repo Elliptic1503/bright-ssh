@@ -74,11 +74,11 @@ struct ServerCommands: Commands {
 
     var body: some Commands {
         CommandGroup(replacing: .newItem) {
-            Button("Quick Connect") { model.quickConnectFocusRequests += 1 }.keyboardShortcut("k")
-            Button("New Group…") { model.newGroupRequest = .init() }.keyboardShortcut("n", modifiers: [.command, .shift])
+            Button("Open…") { model.showsOpener = true }.keyboardShortcut("o")
+            Button("New Group…") { model.newGroupRequest = .init() }
         }
         CommandMenu("Server") {
-            let server = model.server(model.selection)
+            let server = model.current
             Button("Connect") { if let server { model.connect(to: server) } }
                 .keyboardShortcut(.return).disabled(server == nil)
             Button("Connect As…") { model.connectAsRequest = server }.disabled(server == nil)
@@ -123,8 +123,8 @@ struct TerminalCommands: Commands {
             Button("Find Previous") { find(.previousMatch) }.keyboardShortcut("g", modifiers: [.command, .shift]).disabled(!hasPane)
         }
         CommandMenu("Terminal") {
-            Button("New Tab") { if let server = model.server(deck.pane?.serverID ?? model.selection) { deck.open(server) } }
-                .keyboardShortcut("t").disabled(!hasPane && model.selection == nil)
+            Button("New Tab") { if let server = model.current { deck.open(server) } }
+                .keyboardShortcut("t").disabled(model.current == nil)
             Button("Split Right") { deck.split(.sideBySide) }.keyboardShortcut("d").disabled(!hasPane)
             Button("Split Down") { deck.split(.stacked) }.keyboardShortcut("d", modifiers: [.command, .shift]).disabled(!hasPane)
             Button(deck.pane?.stats == nil ? "Show Live Stats" : "Hide Live Stats") { deck.pane?.toggleStats() }
@@ -151,11 +151,11 @@ struct TerminalCommands: Commands {
             }
             .disabled(!hasPane)
             Divider()
-            Button("Server Details") { deck.selected = nil }.keyboardShortcut("0").disabled(deck.tabs.isEmpty)
+            Button("Overview") { model.showOverview() }.keyboardShortcut("h", modifiers: [.command, .shift])
             Button("Previous Tab") { deck.selectTab(offset: -1) }.keyboardShortcut("[", modifiers: [.command, .shift]).disabled(deck.tabs.isEmpty)
             Button("Next Tab") { deck.selectTab(offset: 1) }.keyboardShortcut("]", modifiers: [.command, .shift]).disabled(deck.tabs.isEmpty)
             ForEach(Array(deck.tabs.prefix(9).enumerated()), id: \.element.id) { index, tab in
-                Button("\(index + 1): \(deck.panes[tab.focused]?.name ?? tab.name.map { "\($0) \(tab.kind.title.lowercased())" } ?? "Tab")") { deck.selected = tab.id }
+                Button("\(index + 1): \(deck.panes[tab.focused]?.name ?? tab.name.map { "\($0) \(tab.kind.title.lowercased())" } ?? "Tab")") { deck.show(tab.id) }
                     .keyboardShortcut(KeyEquivalent(Character(String(index + 1))))
             }
         }
@@ -164,7 +164,7 @@ struct TerminalCommands: Commands {
     /// The terminal has its own find bar, which works like the one in a text view.
     private func find(_ action: NSTextFinder.Action) {
         guard let pane = model.deck.pane, !pane.isWaiting, case let view = pane.view, view.window?.isKeyWindow == true else {
-            model.searchFocusRequests += 1
+            model.showsOpener = true
             return
         }
         let item = NSMenuItem()

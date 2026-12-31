@@ -50,7 +50,7 @@ struct HostKeysCard: View {
         // A result only makes sense for the keys it was compared with.
         .onChange(of: server.keys) { comparison = nil }
         .onChange(of: model.compareRequest, initial: true) {
-            guard model.compareRequest == server.id else { return }
+            guard model.compareRequest?.id == server.id else { return }
             model.compareRequest = nil
             compare()
         }

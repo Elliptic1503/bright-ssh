@@ -248,11 +248,15 @@ private final class PaneContainer: NSView {
         super.viewDidMoveToWindow()
         observation = window?.observe(\.firstResponder) { [weak self] window, _ in
             MainActor.assumeIsolated {
-                guard let self, let focused = window.firstResponder as? NSView, focused.isDescendant(of: self.pane.view) else { return }
-                self.deck.didFocus(self.pane.id)
+                guard let self else { return }
+                if let focused = window.firstResponder as? NSView, focused.isDescendant(of: self.pane.view) {
+                    self.deck.keyboardMoved(to: self.pane.id)
+                } else if self.deck.isFocused(self.pane.id) {
+                    self.deck.keyboardMoved(to: nil)
+                }
             }
         }
-        if let window, pane.view.superview === self, deck.isFocused(pane.id) { window.makeFirstResponder(pane.view) }
+        if let window, pane.view.superview === self, deck.isFocused(pane.id), deck.takesKeyboard { window.makeFirstResponder(pane.view) }
     }
 }
 
@@ -263,8 +267,8 @@ struct TabBar: View {
     var body: some View {
         let deck = model.deck
         HStack(spacing: 6) {
-            Button("Server Details", systemImage: "info.circle") { deck.selected = nil }
-                .labelStyle(.iconOnly).buttonStyle(TabButtonStyle(isSelected: deck.selected == nil)).help("Server details (⌘0)")
+            Button("Overview", systemImage: "sun.max") { model.showOverview() }
+                .labelStyle(.iconOnly).buttonStyle(TabButtonStyle(isSelected: deck.selected == nil)).help("Overview (⇧⌘H)")
             ScrollViewReader { scroller in
                 ScrollView(.horizontal) {
                     HStack(spacing: 6) {
@@ -308,10 +312,10 @@ private struct TabItem: View {
 
     var body: some View {
         let deck = model.deck, panes = deck.panes(of: tab), pane = deck.panes[tab.focused] ?? panes.first
-        if let serverID = tab.serverID ?? pane?.serverID {
+        if tab.serverID ?? pane?.serverID != nil {
             let isSelected = deck.selected == tab.id
             HStack(spacing: 2) {
-                Button { deck.selected = tab.id } label: {
+                Button { deck.show(tab.id) } label: {
                     HStack(spacing: 6) {
                         if let name = tab.name {
                             Image(systemName: tab.kind.symbol).accessibilityLabel(tab.kind.title).foregroundStyle(tab.isWaiting ? .secondary : .primary)
@@ -341,7 +345,6 @@ private struct TabItem: View {
             .help((pane.map { "\($0.address)\($0.title.isEmpty ? "" : "\n\($0.title)")" } ?? tab.kind.title) + (number < 10 ? "\n⌘\(number)" : ""))
             .contextMenu {
                 Button("Close Tab") { deck.requestClose(.tab(tab.id)) }
-                Button("Show Server Details") { model.showDetails(ofServer: serverID) }
             }
         }
     }
