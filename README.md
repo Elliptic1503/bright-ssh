@@ -12,7 +12,7 @@ The app is about 7 MB and needs macOS 26 or later on Apple silicon. No account, 
 2. Open SSHine. macOS says it can't check the app and won't open it, because it isn't notarised by Apple. Press Done.
 3. Go to System Settings > Privacy & Security, scroll down to the message about SSHine, and press Open Anyway.
 
-You only do this once per version. Notarising would put the author's name in the app, so instead, releases are built in the open by [GitHub Actions](.github/workflows/release.yml). To check that your download is the one GitHub built, put the `.sha256` file next to it and run:
+You only do this once per version. Releases are built in the open by [GitHub Actions](.github/workflows/release.yml). To check that your download is the one GitHub built, put the `.sha256` file next to it and run:
 
 ```bash
 cd ~/Downloads && shasum -a 256 -c SSHine-*.dmg.sha256
