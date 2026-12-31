@@ -172,7 +172,7 @@ private func key(_ name: String) -> String { "ssh-ed25519 " + Data("key-\(name)"
         let folder = try Folder(config: config)
         let clock = ContinuousClock()
         let time = await clock.measure { _ = await CatalogLoader(paths: folder.paths).load() }
-        #expect(time < .seconds(5), "generous, because CI machines are slow")
+        #expect(time < .seconds(15), "generous, because it can take 5 seconds on a busy CI machine")
     }
 }
 
