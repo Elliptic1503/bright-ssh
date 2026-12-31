@@ -32,6 +32,15 @@ import Testing
         #expect(broadcast().mirrors(of: c, among: panes) == [])
     }
 
+    @Test func pastesAndSnippetsGoWhereTypingGoes() {
+        #expect(Broadcast().recipients(of: a, among: panes) == [a], "broadcast is off")
+        #expect(broadcast().recipients(of: b, among: panes) == [a, b, d], "every terminal that receives, and each of them once")
+        #expect(broadcast().recipients(of: c, among: panes) == [c], "it isn't logged in")
+        #expect(broadcast(leavingOut: b).recipients(of: b, among: panes) == [b], "it's left out")
+        #expect(broadcast(leavingOut: b).recipients(of: a, among: panes) == [a, d])
+        #expect(broadcast(leavingOut: b, d).recipients(of: a, among: panes) == [a], "nobody else receives")
+    }
+
     @Test func leavesOutTerminalsBothWays() {
         let broadcast = broadcast(leavingOut: b)
         #expect(broadcast.role(of: panes[1]) == .leftOut)

@@ -15,6 +15,12 @@ let broadcastSymbol = "antenna.radiowaves.left.and.right"
 
 private func terminals(_ count: Int) -> String { "\(count) terminal\(count == 1 ? "" : "s")" }
 
+/// Such as "4 terminals on 3 servers".
+func reach(of panes: [TerminalPane]) -> String {
+    let servers = Set(panes.map(\.serverID)).count
+    return terminals(panes.count) + (panes.count > 1 ? " on \(servers) server\(servers == 1 ? "" : "s")" : "")
+}
+
 /// Stays above whatever is shown for as long as broadcast is on.
 struct BroadcastBanner: View {
     @Environment(AppModel.self) private var model
@@ -43,8 +49,7 @@ struct BroadcastBanner: View {
 
     private func title(_ receivers: [TerminalPane]) -> String {
         guard !receivers.isEmpty else { return "Broadcast is on, but no terminal can receive" }
-        let servers = Set(receivers.map(\.serverID)).count
-        return "Typing goes to \(terminals(receivers.count))" + (receivers.count > 1 ? " on \(servers) server\(servers == 1 ? "" : "s")" : "")
+        return "Typing goes to \(reach(of: receivers))"
     }
 
     private func note(_ receivers: [TerminalPane]) -> String? {

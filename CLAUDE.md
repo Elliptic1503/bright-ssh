@@ -43,7 +43,7 @@ Native SSH manager for Apple silicon Macs. Swift 6, SwiftUI, AppKit where SwiftU
 - Public builds come only from the release workflow, signed ad hoc. Local builds may use a personal certificate, so never share them.
 - SSH Pilot is a reference for behaviour only. Don't read or copy its source, so the MIT licence stays clean.
 - UK English in the UI and docs. No telemetry.
-- Broadcast only copies what someone types, never replies to a server, mouse reports or wheel scrolling. A terminal that isn't logged in neither sends nor receives.
+- Broadcast only copies what someone types, pastes or puts in as a snippet, never replies to a server, mouse reports or wheel scrolling. A terminal that isn't logged in neither sends nor receives.
 - Online checks default to 5 minutes. More often can trigger fail2ban.
 - Anything that logs in without a terminal goes through `ConnectionPool`: one shared connection per server, and one refusal stops it until the user retries.
 - Settings changed: `ConnectionPool.retire`, not `close`, so that copies in progress can finish.

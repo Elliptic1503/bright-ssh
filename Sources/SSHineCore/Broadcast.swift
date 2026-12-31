@@ -40,6 +40,11 @@ public struct Broadcast: Equatable, Sendable {
         return receivers.contains(source) ? receivers.filter { $0 != source } : []
     }
 
+    /// Everyone who gets a paste or a snippet that's put into this terminal: the same ones that get what's typed there.
+    public func recipients(of source: UUID, among panes: [Pane]) -> [UUID] {
+        mirrors(of: source, among: panes).isEmpty ? [source] : receivers(among: panes)
+    }
+
     /// Who gets something that was agreed to a moment ago: nobody who wasn't on the list that was shown,
     /// and nobody who has dropped out since.
     public func confirmed(_ listed: [UUID], among panes: [Pane]) -> [UUID] {

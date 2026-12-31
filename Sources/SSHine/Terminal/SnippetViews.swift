@@ -41,7 +41,9 @@ struct SnippetsPanel: View {
     private var hint: String? {
         guard !model.state.snippets.isEmpty else { return nil }
         guard model.deck.pane?.isConnected == true else { return "Log in to a terminal to use them." }
-        return model.deck.broadcast.isOn ? "Insert and Run use this terminal only." : "Return inserts the first one."
+        guard model.deck.broadcast.isOn else { return "Return inserts the first one." }
+        let targets = model.deck.snippetTargets
+        return targets.count > 1 ? "Insert and Run go to \(reach(of: targets))." : "Insert and Run use this terminal only."
     }
 
     private func use(_ snippet: Snippet, thenReturn: Bool) {
@@ -59,7 +61,8 @@ private struct SnippetRow: View {
     let use: (Snippet, Bool) -> Void
 
     var body: some View {
-        let isReady = model.deck.pane?.isConnected == true
+        let targets = model.deck.snippetTargets, isReady = !targets.isEmpty
+        let place = targets.count > 1 ? reach(of: targets) : "this terminal"
         HStack(spacing: 8) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(snippet.name).fontWeight(.medium).lineLimit(1)
@@ -67,8 +70,8 @@ private struct SnippetRow: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .help(snippet.command)
-            Button("Insert") { use(snippet, false) }.disabled(!isReady).help("Put it in this terminal without running it")
-            Button("Run") { use(snippet, true) }.disabled(!isReady).help("Run it in this terminal")
+            Button("Insert") { use(snippet, false) }.disabled(!isReady).help("Put it in \(place) without running it")
+            Button("Run") { use(snippet, true) }.disabled(!isReady).help("Run it in \(place)")
             Menu("More", systemImage: "ellipsis.circle") {
                 SnippetBroadcastItems(snippet: snippet)
                 Divider()

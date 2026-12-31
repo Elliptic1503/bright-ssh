@@ -247,13 +247,15 @@ final class TerminalDeck {
     }
 
     func broadcastPaste(_ text: String, in pane: TerminalPane) -> Bool {
-        guard !broadcast.mirrors(of: pane.id, among: broadcastPanes).isEmpty else { return false }
-        if Broadcast.needsConfirmation(toPaste: text) {
-            sendRequest = SendRequest(text: text, targets: receivers.map(\.id))
-        } else {
-            receivers.forEach { $0.view.receive(text: text) }
-        }
+        let request = SendRequest(text: text, targets: broadcast.recipients(of: pane.id, among: broadcastPanes))
+        guard request.targets.count > 1 else { return false }
+        share(request)
         return true
+    }
+
+    /// Sends to several terminals. Asks first if it's more than one line.
+    private func share(_ request: SendRequest) {
+        if Broadcast.needsConfirmation(toPaste: request.text) { sendRequest = request } else { perform(request) }
     }
 
     /// Those of the listed terminals that can still receive.
@@ -266,10 +268,20 @@ final class TerminalDeck {
 
     // MARK: Snippets
 
+    /// The terminals that get a snippet put into the current one. With broadcast on, that's all that receive.
+    var snippetTargets: [TerminalPane] {
+        guard let pane, pane.isConnected else { return [] }
+        return broadcast.recipients(of: pane.id, among: broadcastPanes).compactMap { panes[$0] }
+    }
+
     func use(_ snippet: Snippet, thenReturn: Bool) {
-        guard let pane, pane.isConnected else { return }
-        pane.view.receive(text: snippet.command, thenReturn: thenReturn)
-        focusTerminal()
+        let targets = snippetTargets
+        if targets.count > 1 {
+            share(SendRequest(text: snippet.command, snippet: snippet.name, thenReturn: thenReturn, targets: targets.map(\.id)))
+        } else {
+            targets.first?.view.receive(text: snippet.command, thenReturn: thenReturn)
+            focusTerminal()
+        }
     }
 
     func useEverywhere(_ snippet: Snippet, thenReturn: Bool) {

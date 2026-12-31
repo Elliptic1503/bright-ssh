@@ -60,7 +60,7 @@ The first time it runs, macOS asks if SSHine may find devices on your local netw
 - **Undo** removes that line and moves `sshine.conf` to the Trash. It doesn't restore the backup, because other tools may have edited your config since.
 - **Your known hosts:** the app only removes stored keys, with `ssh-keygen -R`, after you confirm. New keys are accepted by you, in the terminal, as usual.
 - **Saved passwords** are sent only when ssh asks for that exact username and host, and once per connection. Jump hosts never get them.
-- **Broadcast** skips terminals that haven't finished logging in, and what you type in one of those stays there, so a password never reaches another server. Pasting more than one line asks first. Broadcast is always off when the app starts.
+- **Broadcast** skips terminals that haven't finished logging in, and what you type in one of those stays there, so a password never reaches another server. Pastes and snippets follow what you type, and ask first if they have more than one line. Broadcast is always off when the app starts.
 - **Snippets** are saved as plain text in the app's own settings, so don't put passwords in them.
 - **Reopened tabs** start new logins. What was on screen isn't saved, and programs only survive if they ran in tmux or screen. When several reconnect together with the same login, one goes first and the others wait until it's in, so a wrong password isn't sent several times.
 - **Servers can't read your clipboard.** Letting them copy to it, as tmux and vim do, is off until you allow it in Settings.
