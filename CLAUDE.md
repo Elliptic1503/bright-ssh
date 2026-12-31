@@ -27,7 +27,7 @@ Native SSH manager for Apple silicon Macs. Swift 6, SwiftUI, AppKit where SwiftU
 - Key setup may only run `ssh-copy-id` in the container tests. The sshd on localhost runs as you, so it would change your real `authorized_keys`.
 
 ## Drawing
-- A SwiftUI animation redraws the window for every frame. For anything that keeps moving use `Drifting`, and don't animate changes too small to see. `symbolEffect` counts too: one repeating symbol cost 13% CPU.
+- A SwiftUI animation redraws the window for every frame. For anything that keeps moving, or changes with every sample, use `Drifting`, and don't animate changes too small to see. `symbolEffect` counts too: one repeating symbol cost 13% CPU.
 - The server list is only built once the servers have loaded. Filling an empty list in place makes AppKit log a "reentrant operation" warning.
 - A toolbar button whose label contains a `Spacer` disappears without a word, and a toolbar item never asks for its size again. For two widths, use two items.
 - `.background(colour)` spreads under the sidebar. Give it `ignoresSafeAreaEdges: []`.

@@ -1,23 +1,5 @@
 import SwiftUI
 
-/// A list of values that SwiftUI can animate, for one bar per core.
-nonisolated struct AnimatableValues: VectorArithmetic {
-    var values: [Double]
-
-    static let zero = AnimatableValues(values: [])
-    static func + (left: Self, right: Self) -> Self { combine(left, right, +) }
-    static func - (left: Self, right: Self) -> Self { combine(left, right, -) }
-    mutating func scale(by factor: Double) { for index in values.indices { values[index] *= factor } }
-    var magnitudeSquared: Double { values.reduce(0) { $0 + $1 * $1 } }
-
-    private static func combine(_ left: Self, _ right: Self, _ operation: (Double, Double) -> Double) -> Self {
-        // SwiftUI starts from an empty list, and a server can turn cores off and on.
-        Self(values: (0..<max(left.values.count, right.values.count)).map { index in
-            operation(index < left.values.count ? left.values[index] : 0, index < right.values.count ? right.values[index] : 0)
-        })
-    }
-}
-
 extension Double {
     /// To a whole per cent. Every movement of a gauge redraws the window for as long as it lasts,
     /// so changes too small to see shouldn't start one.
@@ -41,11 +23,12 @@ struct SunGauge: View {
 
     var body: some View {
         let colour = value >= Self.limit ? Color.warning : .primary, top = Angle.degrees(-90)
-        ZStack {
-            SunRays(value: 0, isTrack: true).fill(.primary.opacity(0.14))
-            SunRays(value: value).fill(AngularGradient(colors: [colour.opacity(0.45), colour], center: .center, startAngle: top, endAngle: top + .degrees(max(6, 360 * value))))
+        Drifting(motion: reduceMotion ? .still : .fading(for: [value])) {
+            ZStack {
+                SunRays(value: 0, isTrack: true).fill(.primary.opacity(0.14))
+                SunRays(value: value).fill(AngularGradient(colors: [colour.opacity(0.45), colour], center: .center, startAngle: top, endAngle: top + .degrees(max(6, 360 * value))))
+            }
         }
-        .animation(reduceMotion ? nil : .gauge, value: value)
         .overlay { GaugeText(value: value.formatted(.percent.precision(.fractionLength(0))), title: "CPU") }
         .aspectRatio(1, contentMode: .fit)
         .accessibilityElement()
@@ -67,13 +50,9 @@ private struct GaugeText: View {
 }
 
 private nonisolated struct SunRays: Shape {
-    var value: Double
+    let value: Double
     /// The short rays that are always there.
     var isTrack = false
-    var animatableData: Double {
-        get { value }
-        set { value = newValue }
-    }
 
     func path(in rect: CGRect) -> Path {
         let radius = min(rect.width, rect.height) / 2, count = 60, width = max(1, radius * 0.045)
@@ -164,11 +143,12 @@ struct CoreBars: View {
                 if let hovered, cores.indices.contains(hovered) { Text("Core \(hovered): \(cores[hovered].formatted(.percent.precision(.fractionLength(0))))") }
             }
             .font(.callout).foregroundStyle(.quiet)
-            ZStack(alignment: .bottomLeading) {
-                CoreColumns(values: .init(values: cores.map { _ in 1 })).fill(.primary.opacity(0.08))
-                CoreColumns(values: .init(values: cores)).fill(.primary.opacity(0.7))
+            Drifting(motion: reduceMotion ? .still : .fading(for: cores)) {
+                ZStack(alignment: .bottomLeading) {
+                    CoreColumns(values: cores.map { _ in 1 }).fill(.primary.opacity(0.08))
+                    CoreColumns(values: cores).fill(.primary.opacity(0.7))
+                }
             }
-            .animation(reduceMotion ? nil : .gauge, value: cores)
             .frame(height: 18)
             .overlay {
                 GeometryReader { geometry in
@@ -186,18 +166,14 @@ struct CoreBars: View {
 }
 
 private nonisolated struct CoreColumns: Shape {
-    var values: AnimatableValues
-    var animatableData: AnimatableValues {
-        get { values }
-        set { values = newValue }
-    }
+    let values: [Double]
 
     static func pitch(_ count: Int, in width: CGFloat) -> CGFloat { count == 0 ? width : width / CGFloat(count) }
 
     func path(in rect: CGRect) -> Path {
-        let pitch = Self.pitch(values.values.count, in: rect.width), width = max(0.5, pitch - (pitch > 6 ? 2 : pitch * 0.25))
+        let pitch = Self.pitch(values.count, in: rect.width), width = max(0.5, pitch - (pitch > 6 ? 2 : pitch * 0.25))
         var path = Path()
-        for (index, value) in values.values.enumerated() {
+        for (index, value) in values.enumerated() {
             let height = max(1, rect.height * min(1, max(0, value))), radius = min(2, width / 2, height)
             path.addRoundedRect(in: CGRect(x: rect.minX + CGFloat(index) * pitch, y: rect.maxY - height, width: width, height: height),
                                 cornerRadii: .init(topLeading: radius, topTrailing: radius))

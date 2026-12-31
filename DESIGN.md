@@ -31,7 +31,7 @@ All of them are in [Look.swift](Sources/SSHine/Look.swift).
 - **Type:** the system font at the system's sizes. `title2` for a page, `title3` for a state, `headline` for a section or sheet, `callout` for captions. Monospaced only for what people type or copy. Live numbers use fixed-width digits.
 - **Colour:** the accent colour for selection, focus, the main button and memory. `quiet` for captions, because the system's grey is too pale. `warning` for what can wait, `alarm` for what's broken or dangerous, `good` for the answer to a question somebody asked. `broadcast`, a magenta, for nothing else. Text has a contrast of at least 4.5 to 1, and each colour has a stronger version for Increase Contrast.
 - **Symbols:** shield for a changed host key, octagon for offline, person for a stopped login, drive for a full disk, arrow for a reboot, dot for online, dotted circle for unknown.
-- **Motion:** only the gauges and graphs keep moving, through `Drifting`. They stand still with Reduce Motion.
+- **Motion:** only the gauges and graphs keep moving, through `Drifting`, which leaves the work to macOS. They stand still with Reduce Motion.
 
 ## Words
 
