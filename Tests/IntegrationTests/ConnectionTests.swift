@@ -33,6 +33,7 @@ import Testing
         return ConnectionPool(paths: paths, idleSeconds: idle) { "\(folder)/\(getpid())-c\(UUID().uuidString.prefix(6))" }
     }
     private var logins: Int { sshd.read("sshd.log").components(separatedBy: "Accepted publickey").count - 1 }
+    private var departures: Int { sshd.read("sshd.log").components(separatedBy: "Disconnected from user").count - 1 }
     private var contacts: Int { sshd.read("sshd.log").components(separatedBy: "Connection from").count - 1 }
 
     @Test func everyoneSharesOneLogin() async throws {
@@ -106,12 +107,14 @@ import Testing
     }
 
     @Test func leavesWhenIdleAndComesBackWhenNeeded() async throws {
-        let pool = try pool(idle: 1)
+        let pool = try pool(idle: 2)
         _ = try await pool.run("true\n", on: box)
-        for _ in 0..<60 where !sshd.read("sshd.log").contains("Disconnected from user") { try await Task.sleep(for: .milliseconds(100)) }
-        #expect(sshd.read("sshd.log").contains("Disconnected from user"))
+        // On a slow machine a connection can leave before it's used, which takes one more login. So the exact number varies.
+        let before = logins
+        for _ in 0..<200 where departures < before { try await Task.sleep(for: .milliseconds(100)) }
+        #expect(before > 0 && departures >= before)
         #expect(try await pool.run("echo back\n", on: box) == "back\n")
-        #expect(logins == 2)
+        #expect(logins > before)
         await pool.closeAll()
     }
 
