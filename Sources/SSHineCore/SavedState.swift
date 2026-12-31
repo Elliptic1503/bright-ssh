@@ -24,6 +24,7 @@ public struct SavedState: Codable, Equatable, Sendable {
     /// From live numbers, because nothing else looks at disks.
     public var fullDisks: [Server.ID: DiskWarning] = [:]
     public var showsInspector = false
+    public var showsTabBar = true
     /// Of the live numbers beside a terminal.
     public var numbersWidth: Double = 320
     public var hidden: Set<Server.ID> = []
@@ -61,6 +62,7 @@ public struct SavedState: Codable, Equatable, Sendable {
         concerns = (try? values.decodeIfPresent(ConcernLog.self, forKey: .concerns)) ?? ConcernLog()
         fullDisks = (try? values.decodeIfPresent([Server.ID: DiskWarning].self, forKey: .fullDisks)) ?? [:]
         showsInspector = (try? values.decodeIfPresent(Bool.self, forKey: .showsInspector)) ?? false
+        showsTabBar = (try? values.decodeIfPresent(Bool.self, forKey: .showsTabBar)) ?? true
         numbersWidth = min(560, max(280, (try? values.decodeIfPresent(Double.self, forKey: .numbersWidth)) ?? 320))
         hidden = try values.decodeIfPresent(Set<Server.ID>.self, forKey: .hidden) ?? []
         checkInterval = try values.decodeIfPresent(TimeInterval.self, forKey: .checkInterval) ?? 300

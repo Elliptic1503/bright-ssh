@@ -95,6 +95,13 @@ final class TerminalDeck {
     var connectedCount: Int { panes.values.count { $0.isConnected } }
     var browsers: [FileBrowser] { tabs.compactMap(\.browser) }
 
+    /// Such as "aurora", "aurora + 2" for a split, or "aurora files".
+    func title(of tab: Tab) -> String {
+        if let name = tab.name { return "\(name) \(tab.kind.title.lowercased())" }
+        let names = panes(of: tab).map(\.name), first = panes[tab.focused]?.name ?? names.first ?? "Terminal"
+        return names.count > 1 ? "\(first) + \(names.count - 1)" : first
+    }
+
     func panes(of tab: Tab) -> [TerminalPane] { tab.tree.panes.compactMap { panes[$0] } }
     /// In the order of the tabs.
     private var allPanes: [TerminalPane] { tabs.flatMap(panes(of:)) }
@@ -282,6 +289,8 @@ final class TerminalDeck {
             if pane.isWaiting { panes(of: tab).first { !$0.isWaiting }?.view.window?.makeFirstResponder(nil) } else { pane.view.window?.makeFirstResponder(pane.view) }
         }
     }
+
+    func clearScreen() { if let pane, !pane.isWaiting { pane.view.clearScreen() } }
 
     func isFocused(_ pane: UUID) -> Bool { tab?.focused == pane }
 

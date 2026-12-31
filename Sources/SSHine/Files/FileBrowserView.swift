@@ -361,31 +361,3 @@ private struct PermissionsSheet: View {
 }
 
 /// Everything the browser can do. The items are always there, so that their shortcuts are never missed.
-struct FileCommands: Commands {
-    let model: AppModel
-
-    var body: some Commands {
-        CommandMenu("Files") {
-            let browser = model.deck.tab?.browser.flatMap { $0.isReady ? $0 : nil }, items = browser?.selectedItems ?? []
-            Group {
-                Button("New Folder…") { browser?.sheet = .newFolder }.keyboardShortcut("n", modifiers: [.command, .option])
-                Button("Upload…") { browser?.chooseUpload() }.keyboardShortcut("u", modifiers: [.command, .shift])
-                Button("Go to Folder…") { browser?.sheet = .goToFolder }.keyboardShortcut("g", modifiers: [.command, .shift])
-                Button("Enclosing Folder") { browser?.goUp() }
-                Button("Back") { browser?.goBack() }.keyboardShortcut("[").disabled(browser?.back.isEmpty != false)
-                Button("Forward") { browser?.goForward() }.keyboardShortcut("]").disabled(browser?.forward.isEmpty != false)
-                Button("Reload") { browser?.reload() }
-                Button(model.state.showsHiddenFiles ? "Hide Hidden Files" : "Show Hidden Files") { browser?.toggleHidden() }.keyboardShortcut(".", modifiers: [.command, .shift])
-            }
-            .disabled(browser == nil)
-            Divider()
-            Group {
-                Button("Download…") { browser?.downloadSelection() }.keyboardShortcut("l", modifiers: [.command, .shift])
-                Button("Rename") { browser?.renaming = items.first?.path }.disabled(items.count != 1)
-                Button("Permissions…") { browser?.sheet = .permissions(items) }
-                Button("Delete…") { browser?.deleting = items }
-            }
-            .disabled(items.isEmpty)
-        }
-    }
-}

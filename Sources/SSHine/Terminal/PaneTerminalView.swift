@@ -59,6 +59,15 @@ final class PaneTerminalView: TerminalView {
         firstRow = terminalContentSnapshot(region: .history(maximumScrollbackRows: 0))?.cursorRow ?? 0
     }
 
+    /// Like Command-K in Terminal: only the line with the cursor stays, and it moves to the top. The server isn't told.
+    func clearScreen() {
+        // A full-screen program draws its own screen, and wouldn't know that anything is gone.
+        guard let screen = terminalContentSnapshot(region: .viewport), screen.bufferKind == .normal else { return }
+        let row = screen.cursorRow - screen.liveTopRow
+        feed(text: (row > 0 ? "\u{1b}[\(row)S\u{1b}[\(row)A" : "") + "\u{1b}[3J")
+        firstRow = 0
+    }
+
     /// What the current ssh printed last, for working out why it stopped. Wrapped lines are joined again.
     var lastLines: [String] {
         guard let snapshot = terminalContentSnapshot(region: .history(maximumScrollbackRows: 100)) else { return [] }
@@ -132,6 +141,14 @@ final class PaneTerminalView: TerminalView {
         guard let text = NSPasteboard.general.string(forType: .string), !text.isEmpty else { return }
         hasInput = true
         if pane?.broadcastPaste(text) != true { super.paste(sender) }
+    }
+
+    /// Nil if the program in the terminal wants the click for itself. Shift gets the menu all the same.
+    override func menu(for event: NSEvent) -> NSMenu? {
+        let isWanted = terminalContentSnapshot(region: .viewport)?.inputState.mouseMode != .off
+        guard let pane = pane as? TerminalPane, !isWanted || event.modifierFlags.contains(.shift) else { return nil }
+        window?.makeFirstResponder(self)
+        return pane.menu
     }
 
     // MARK: Size

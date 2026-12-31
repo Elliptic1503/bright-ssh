@@ -11,7 +11,7 @@ struct MainView: View {
             SidebarView().navigationSplitViewColumnWidth(min: 190, ideal: 230, max: 400)
         } detail: {
             VStack(spacing: 0) {
-                if !model.deck.tabs.isEmpty { TabBar() }
+                if !model.deck.tabs.isEmpty, model.state.showsTabBar { TabBar() }
                 if model.deck.broadcast.isOn { BroadcastBanner() }
                 content.frame(maxWidth: .infinity, maxHeight: .infinity)
             }
@@ -21,6 +21,7 @@ struct MainView: View {
                 inspector.inspectorColumnWidth(min: 270, ideal: 300, max: 420)
             }
         }
+        .background { TabShortcuts() }
         .overlay { if model.showsOpener { Opener() } }
         .onAppear { model.setWindowOpen(true) }
         .onDisappear { model.setWindowOpen(false) }

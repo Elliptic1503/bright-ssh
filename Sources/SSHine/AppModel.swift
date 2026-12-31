@@ -461,6 +461,9 @@ final class AppModel {
     /// With the window closed nobody can see a dashboard, so its loop on the server has to stop as well.
     func setWindowOpen(_ isOpen: Bool) { liveStats.values.forEach { isOpen ? $0.start() : $0.stop() } }
 
+    /// Never does nothing: without a server to open again, it asks for one.
+    func newTab() { if let current { connect(to: current) } else { showsOpener = true } }
+
     func checkAll() {
         isCheckingAll = visibleServers.contains(where: canCheck)
         checkNow(snapshot.servers)
@@ -581,6 +584,7 @@ final class AppModel {
         reload()
     }
 
+    func setShowsTabBar(_ shows: Bool) { change { $0.showsTabBar = shows } }
     func setShowsInspector(_ shows: Bool) { if shows != state.showsInspector { change { $0.showsInspector = shows } } }
 
     func environment() async -> [String: String] { await loginEnvironment.value }

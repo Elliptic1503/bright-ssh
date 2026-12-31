@@ -185,7 +185,7 @@ enum EarlyKeys {
         self.monitor = nil
         let held = events
         events = []
-        held.forEach { NSApp.sendEvent($0) }
+        held.forEach { $0.window?.sendEvent($0) }
     }
 }
 

@@ -200,10 +200,46 @@ final class TerminalPane: Identifiable, TerminalOwner {
         NSPasteboard.general.setString(text, forType: .string)
     }
 
+    /// For a right-click in the terminal.
+    var menu: NSMenu {
+        let menu = NSMenu(), deck = model.deck
+        menu.autoenablesItems = true
+        menu.addItem(NSMenuItem(title: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: ""))
+        menu.addItem(NSMenuItem(title: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: ""))
+        menu.addItem(NSMenuItem(title: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: ""))
+        menu.addItem(.separator())
+        menu.addItem(MenuAction.item("Clear Screen") { deck.clearScreen() })
+        if canReconnect { menu.addItem(MenuAction.item("Reconnect") { [weak self] in self?.reconnect() }) }
+        menu.addItem(.separator())
+        menu.addItem(MenuAction.item("Split Right") { deck.split(.sideBySide) })
+        menu.addItem(MenuAction.item("Split Down") { deck.split(.stacked) })
+        menu.addItem(MenuAction.item("Close Pane") { [id] in deck.requestClose(.pane(id)) })
+        menu.addItem(.separator())
+        menu.addItem(MenuAction.item("Files") { [model, serverID] in if let server = model.server(serverID) { model.openFiles(server) } })
+        menu.addItem(MenuAction.item("Snippets…") { [model] in model.showsSnippets = true })
+        return menu
+    }
+
     // MARK: Broadcast
 
     func didType(_ bytes: [UInt8]) { model.deck.didType(bytes, in: self) }
 
     /// True if broadcast has taken care of it.
     func broadcastPaste(_ text: String) -> Bool { model.deck.broadcastPaste(text, in: self) }
+}
+
+/// What a menu item does. The item only holds its target weakly, so it's also kept as the item's object.
+private final class MenuAction: NSObject {
+    private let perform: () -> Void
+
+    private init(_ perform: @escaping () -> Void) { self.perform = perform }
+
+    static func item(_ title: String, perform: @escaping () -> Void) -> NSMenuItem {
+        let action = MenuAction(perform), item = NSMenuItem(title: title, action: #selector(run), keyEquivalent: "")
+        item.target = action
+        item.representedObject = action
+        return item
+    }
+
+    @objc private func run() { perform() }
 }
