@@ -102,8 +102,10 @@ struct BroadcastBadge: View {
     var body: some View {
         switch role {
         case .receiving:
-            Button { model.deck.setLeftOut(true, pane) } label: { Label("Receiving", systemImage: broadcastSymbol).foregroundStyle(Color.broadcast).fontWeight(.medium) }
-                .buttonStyle(.plain).help("Leave this terminal out (⌥⌘I)")
+            Button { model.deck.setLeftOut(true, pane) } label: {
+                Label { Text("Receiving").foregroundStyle(.primary) } icon: { Image(systemName: broadcastSymbol).foregroundStyle(Color.broadcast) }.fontWeight(.medium)
+            }
+            .buttonStyle(.plain).help("Leave this terminal out (⌥⌘I)")
         case .leftOut:
             Button { model.deck.setLeftOut(false, pane) } label: { Text("Left out").foregroundStyle(.quiet) }
                 .buttonStyle(.plain).help("Include this terminal (⌥⌘I)")

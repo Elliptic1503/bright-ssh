@@ -46,7 +46,7 @@ struct SidebarView: View {
         } primaryAction: { pages in
             if case .server(let id) = pages.first, let server = model.server(id) { model.open(server) } else { model.showOverview() }
         }
-        .onKeyPress(.escape) { returnToTerminal() }
+        .onKeyPress(.escape) { model.deck.returnToTab() ? .handled : .ignored }
     }
 
     /// A click on an open server goes to its terminal, keyboard and all. The arrow keys only show it, or the next
@@ -60,12 +60,6 @@ struct SidebarView: View {
     }
 
     private var attentionCount: Int { model.visibleServers.count { !model.concerns(of: $0).isEmpty } }
-
-    private func returnToTerminal() -> KeyPress.Result {
-        guard model.deck.pane != nil else { return .ignored }
-        model.deck.show(model.deck.selected)
-        return .handled
-    }
 
     // MARK: Groups
 

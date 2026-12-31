@@ -265,6 +265,8 @@ private final class FileCell: NSTableCellView {
             label.delegate = delegate
             label.focusRingType = .exterior
             let image = NSImageView()
+            // The cell says what it is.
+            image.setAccessibilityElement(false)
             image.translatesAutoresizingMaskIntoConstraints = false
             addSubview(image)
             imageView = image

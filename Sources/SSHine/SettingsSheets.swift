@@ -117,7 +117,7 @@ struct PasswordSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Space.m) {
             Text("Password for \(account.description)").font(.headline)
-            SecureField("Password", text: $password).onSubmit(save)
+            SecureField("Password", text: $password).accessibilityLabel("Password").onSubmit(save)
             Text("""
             It's kept in your Keychain. Your keys are still tried first. SSHine sends the password only when ssh asks for exactly this \
             login, and only once per connection, so a wrong one won't get you banned. Jump hosts never get it.
@@ -148,7 +148,7 @@ struct ConnectAsSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Space.m) {
             Text("Connect to \(server.displayName) as").font(.headline)
-            TextField("Username", text: $user, prompt: Text(server.resolved?.user ?? "")).onSubmit(connect)
+            TextField("Username", text: $user, prompt: Text(server.resolved?.user ?? "")).accessibilityLabel("Username").onSubmit(connect)
             Text("For this connection only. The username for every connection is in the inspector.").foregroundStyle(.quiet).fixedSize(horizontal: false, vertical: true)
             HStack {
                 Spacer()

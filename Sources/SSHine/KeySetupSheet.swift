@@ -217,7 +217,7 @@ struct KeySetupSheet: View {
                 if hasPassphrase { keychainToggle }
             } else {
                 Picker("Which", selection: $chosen) { ForEach(keys) { Text("\($0.name) (\($0.type))").tag(Optional($0.id)) } }
-                if let key = keys.first(where: { $0.id == chosen }) { LabeledContent("Fingerprint") { Text(key.fingerprint).font(.callout.monospaced()).textSelection(.enabled) } }
+                if let key = keys.first(where: { $0.id == chosen }) { LabeledContent("Fingerprint") { Text(key.fingerprint).font(.callout.monospaced()).foregroundStyle(.quiet).textSelection(.enabled) } }
                 if isLocked { keychainToggle }
                 if choice?.serverTakesPostQuantum == false, keys.first(where: { $0.id == chosen })?.algorithm == KeyType.postQuantum.name {
                     SheetProblem("\(installer.server.displayName) doesn't take post-quantum keys yet, so this one won't work there.")

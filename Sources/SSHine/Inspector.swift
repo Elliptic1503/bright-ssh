@@ -97,21 +97,21 @@ struct Inspector: View {
             Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: Space.m, verticalSpacing: 10) {
                 if model.snapshot.needsOwnName(server), draft.isChanged {
                     row("Name", "ssh can't keep the ports of \(server.target.host) apart, so this one needs a name.") {
-                        TextField("Name", text: $draft.ownName, prompt: prompt(suggestedName)).focused($focus, equals: .name)
+                        TextField("Name", text: $draft.ownName, prompt: prompt(suggestedName)).focused($focus, equals: .name).accessibilityLabel("Name")
                     }
                 }
                 if let resolved = server.resolved {
                     row("Address", source("hostname", isSet: server.settings?.hostName != nil)) { Text(resolved.hostname).font(.body.monospaced()).textSelection(.enabled) }
                 }
                 row("Username", source("user", isSet: server.settings?.user != nil, draft.fields.user != draft.saved.user, isTyped: server.target.user != nil)) {
-                    TextField("Username", text: $draft.fields.user, prompt: prompt(inherited?.user)).focused($focus, equals: .user)
+                    TextField("Username", text: $draft.fields.user, prompt: prompt(inherited?.user)).focused($focus, equals: .user).accessibilityLabel("Username")
                 }
                 row("Port", source("port", isSet: server.settings?.port != nil, draft.fields.port != draft.saved.port, isTyped: server.target.port != nil)) {
-                    TextField("Port", text: $draft.fields.port, prompt: prompt(inherited.map { String($0.port) })).focused($focus, equals: .port)
+                    TextField("Port", text: $draft.fields.port, prompt: prompt(inherited.map { String($0.port) })).focused($focus, equals: .port).accessibilityLabel("Port")
                 }
                 row("Key", source("identityfile", isSet: server.settings?.identityFile != nil, draft.fields.key != draft.saved.key)) {
                     HStack(spacing: Space.xs) {
-                        TextField("Key", text: $draft.fields.key, prompt: prompt(inheritedKey)).focused($focus, equals: .key)
+                        TextField("Key", text: $draft.fields.key, prompt: prompt(inheritedKey)).focused($focus, equals: .key).accessibilityLabel("Key")
                         Menu("Choose Key", systemImage: "chevron.up.chevron.down") {
                             ForEach(privateKeys, id: \.self) { path in Button((path as NSString).lastPathComponent) { draft.fields.key = path } }
                             if !privateKeys.isEmpty { Divider() }
@@ -122,7 +122,7 @@ struct Inspector: View {
                 }
                 row("Jump host", source("proxyjump", isSet: server.settings?.proxyJump != nil, draft.fields.jump != draft.saved.jump)) {
                     HStack(spacing: Space.xs) {
-                        TextField("Jump host", text: $draft.fields.jump, prompt: prompt(inherited.map { $0.proxyJump ?? "None" })).focused($focus, equals: .jump)
+                        TextField("Jump host", text: $draft.fields.jump, prompt: prompt(inherited.map { $0.proxyJump ?? "None" })).focused($focus, equals: .jump).accessibilityLabel("Jump host")
                         Menu("Choose Jump Host", systemImage: "chevron.up.chevron.down") {
                             if inherited?.proxyJump != nil { Button("None") { draft.fields.jump = "none" }; Divider() }
                             ForEach(jumpNames, id: \.self) { name in Button(name) { draft.fields.jump = name } }

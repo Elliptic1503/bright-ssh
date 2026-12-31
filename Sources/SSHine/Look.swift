@@ -24,11 +24,11 @@ nonisolated extension Color {
     /// Something somebody asked about is fine, or was added. Servers that are simply healthy stay grey.
     static let good = adaptive(light: 0x1B7030, dark: 0x5BD075, strongLight: 0x0F5220, strongDark: 0x8BE59E)
     /// Captions and other text that comes second. The system's own grey is too pale for small text.
-    static let quietText = adaptive(light: 0x5E5E63, dark: 0xA6A6AD, strongLight: 0x36363A, strongDark: 0xD6D6DB)
+    static let quietText = adaptive(light: 0x5E5E63, dark: 0xB0B0B7, strongLight: 0x36363A, strongDark: 0xD6D6DB)
     /// Only broadcast uses this one.
     static let broadcast = adaptive(light: 0xC2175C, dark: 0xF0578F, strongLight: 0x99104A, strongDark: 0xFF8CB5)
     /// Dark enough for white text in both appearances.
-    static let broadcastBar = adaptive(light: 0xB8165A, dark: 0xB8165A, strongLight: 0x8F0F45, strongDark: 0x8F0F45)
+    static let broadcastBar = adaptive(light: 0xAE1455, dark: 0xAE1455, strongLight: 0x8F0F45, strongDark: 0x8F0F45)
     static let terminal = Color(nsColor: .terminal)
     /// Behind the glass of what floats above the window, so that text on it stays readable.
     static let panel = adaptive(light: 0xFFFFFF, dark: 0x2B2B2E).opacity(0.72)

@@ -42,6 +42,7 @@ struct OverviewView: View {
                     if let id = ids.first, let entry = entries.first(where: { $0.id == id }), let server = model.server(id.server), !entry.isOver { model.resolve(entry.concern, of: server) }
                 }
                 .focused($hasFocus)
+                .onKeyPress(.escape) { model.deck.returnToTab() ? .handled : .ignored }
                 .onHover { held = $0 ? entries : nil }
                 .onChange(of: model.overviewFocusRequests, initial: true) {
                     hasFocus = true
@@ -107,7 +108,7 @@ struct OverviewView: View {
             let names = unknown.count <= 3 ? unknown.map(\.displayName).inWords : "\(unknown.count)"
             parts.append("\(names) \(unknown.count == 1 ? "is" : "are") unknown")
         }
-        return ((parts.isEmpty ? "" : parts.joined(separator: " and ") + ".") + When.sentence(lastCheck)).trimmingCharacters(in: .whitespaces)
+        return ((parts.isEmpty ? "" : parts.joined(separator: ", ") + ".") + When.sentence(lastCheck)).trimmingCharacters(in: .whitespaces)
     }
 
     private var reports: [CheckReport] { model.visibleServers.compactMap { $0.resolved.flatMap { model.reports[$0.endpoint] } } }
@@ -246,7 +247,7 @@ struct ConcernButton: View {
         case .diskNearlyFull: Button("Show Disks") { resolve() }
         case .rebootNeeded: Button("Open Terminal") { resolve() }
         case .hostKeyChanged:
-            Menu("Compare Keys…") { Button("Try Again") { model.retryLogin(server.target) } } primaryAction: { resolve() }.fixedSize()
+            Menu("Compare Keys…") { Button("Try Again") { model.retryLogin(server.target) } } primaryAction: { resolve() }.fixedSize().accessibilityLabel("Compare Keys…")
         case .loginStopped:
             Menu(title(problem)) {
                 Button("Try Again") { model.retryLogin(server.target) }
@@ -255,7 +256,7 @@ struct ConcernButton: View {
                 Button("Save Password…") { model.passwordRequest = server.resolved.map { PasswordAccount($0) } }.disabled(server.resolved == nil)
                 Button("Open Terminal") { model.open(server) }
             } primaryAction: { resolve() }
-            .fixedSize()
+            .fixedSize().accessibilityLabel(title(problem))
         }
     }
 
@@ -342,10 +343,6 @@ struct ServerPage: View {
             .padding(.horizontal, Space.l).padding(.vertical, Space.xl)
             .frame(maxWidth: .infinity)
         }
-        .onKeyPress(.escape) {
-            guard let tab = model.deck.lastShown else { return .ignored }
-            model.deck.show(tab)
-            return .handled
-        }
+        .onKeyPress(.escape) { model.deck.returnToTab() ? .handled : .ignored }
     }
 }

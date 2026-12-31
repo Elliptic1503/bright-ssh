@@ -19,7 +19,7 @@ struct SnippetsPanel: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading).padding(Space.l)
             } else {
-                TextField("Search", text: $search, prompt: Text("Search snippets")).textFieldStyle(.roundedBorder).focused($isSearching)
+                TextField("Search", text: $search, prompt: Text("Search snippets")).accessibilityLabel("Search snippets").textFieldStyle(.roundedBorder).focused($isSearching)
                     .onKeyPress(keys: [.upArrow, .downArrow], phases: [.down, .repeat]) { press in
                         guard let index = snippets.firstIndex(where: { $0.id == current?.id }) else { return .ignored }
                         chosen = snippets[min(max(index + (press.key == .upArrow ? -1 : 1), 0), snippets.count - 1)].id
@@ -138,7 +138,7 @@ struct SnippetSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Space.m) {
             Text(snippet == nil ? "New Snippet" : "Edit Snippet").font(.headline).accessibilityAddTraits(.isHeader)
-            TextField("Name", text: $name, prompt: Text("Name, such as Disk space")).textFieldStyle(.roundedBorder)
+            TextField("Name", text: $name, prompt: Text("Name, such as Disk space")).accessibilityLabel("Name").textFieldStyle(.roundedBorder)
             TextEditor(text: $command).font(.body.monospaced()).scrollContentBackground(.hidden)
                 .autocorrectionDisabled()
                 .padding(6).frame(height: 120).background(.background, in: .rect(cornerRadius: Radius.small))

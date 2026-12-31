@@ -95,7 +95,7 @@ struct MainView: View {
                 Button(deck.broadcast.isOn ? "Stop Broadcast" : "Broadcast…") { deck.toggleBroadcast() }.disabled(deck.panes.isEmpty)
                 Button("Snippets…") { model.showsSnippets = true }
             }
-            .help("Tabs, splits, broadcast and snippets")
+            .help("Tabs, splits, broadcast and snippets").accessibilityLabel("Terminal")
         }
         ToolbarItem {
             Button("Live Numbers", systemImage: "chart.xyaxis.line") { model.toggleNumbers() }

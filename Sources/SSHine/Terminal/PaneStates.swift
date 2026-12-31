@@ -64,7 +64,7 @@ struct FailedPage: View {
             VStack(alignment: .leading, spacing: Space.m) {
                 if case .loginRefused = ending {
                     HStack {
-                        TextField("Username", text: $username, prompt: Text("Another username")).textFieldStyle(.roundedBorder).frame(width: 170).onSubmit(connectAs)
+                        TextField("Username", text: $username, prompt: Text("Another username")).accessibilityLabel("Another username").textFieldStyle(.roundedBorder).frame(width: 170).onSubmit(connectAs)
                         Toggle("Use it from now on if it works", isOn: $keepsUsername).disabled(username.isEmpty)
                     }
                 }

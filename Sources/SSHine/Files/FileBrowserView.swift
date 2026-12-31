@@ -266,7 +266,7 @@ private struct NameSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Space.m) {
             Text(title).font(.headline).accessibilityAddTraits(.isHeader)
-            TextField(prompt, text: $text, prompt: Text(prompt)).autocorrectionDisabled().focused($isFocused).onSubmit(finish)
+            TextField(prompt, text: $text, prompt: Text(prompt)).accessibilityLabel(prompt).autocorrectionDisabled().focused($isFocused).onSubmit(finish)
             HStack {
                 Spacer()
                 Button("Cancel", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)
@@ -346,7 +346,7 @@ private struct PermissionsSheet: View {
                 }
             }
             HStack {
-                TextField("Octal", text: $octal).labelsHidden().font(.body.monospaced()).frame(width: 70).autocorrectionDisabled()
+                TextField("Octal", text: $octal).accessibilityLabel("Permissions as a number").labelsHidden().font(.body.monospaced()).frame(width: 70).autocorrectionDisabled()
                 Text(value.map { String(SFTPAttributes(mode: $0).permissionText.dropFirst()) } ?? "Use three or four digits from 0 to 7.")
                     .font(value == nil ? .callout : .callout.monospaced()).foregroundStyle(.quiet)
             }

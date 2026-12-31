@@ -90,7 +90,14 @@ final class TerminalDeck {
 
     var tab: Tab? { tabs.first { $0.id == selected } }
     /// The tab to go back to from the overview or a server's page.
-    var lastShown: Tab.ID? { left.flatMap { id in tabs.contains { $0.id == id } ? id : nil } ?? tabs.first?.id }
+    private var lastShown: Tab.ID? { left.flatMap { id in tabs.contains { $0.id == id } ? id : nil } ?? tabs.first?.id }
+    /// What Esc does wherever there's nothing to cancel. False if there's no tab.
+    func returnToTab() -> Bool {
+        guard let id = selected ?? lastShown else { return false }
+        show(id)
+        return true
+    }
+
     var pane: TerminalPane? { tab.flatMap { panes[$0.focused] } }
     var currentServerID: Server.ID? { tab.flatMap { $0.serverID ?? panes[$0.focused]?.serverID } }
     var connectedCount: Int { panes.values.count { $0.isConnected } }

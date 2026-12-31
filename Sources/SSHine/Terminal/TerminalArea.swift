@@ -163,7 +163,10 @@ private struct PaneHeader: View {
         .font(.callout)
         .padding(.leading, 10).padding(.trailing, 6)
         .frame(height: Height.paneHeader)
-        .background { if role == .receiving { Color.broadcast.opacity(0.16) } else { Color(nsColor: .windowBackgroundColor) } }
+        .background {
+            Color(nsColor: .windowBackgroundColor)
+            if role == .receiving { Color.broadcast.opacity(0.16) }
+        }
         .overlay(alignment: .top) { line(role).frame(height: 2) }
         .contentShape(.rect)
         .onHover { isHovering = $0 }
