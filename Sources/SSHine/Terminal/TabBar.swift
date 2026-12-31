@@ -26,7 +26,7 @@ struct TabBar: View {
             Button("Open", systemImage: "plus") { model.showOpener() }
                 .labelStyle(.iconOnly).buttonStyle(QuietButtonStyle()).foregroundStyle(.quiet).help("Open a server in another tab (⌘O)")
         }
-        .padding(.horizontal, 6)
+        .padding(.horizontal, Space.gap)
         .frame(height: Height.tabs)
         .accessibilityElement(children: .contain).accessibilityLabel("Tabs")
     }
@@ -41,7 +41,7 @@ private struct TabItem: View {
     var body: some View {
         let deck = model.deck, isSelected = deck.selected == tab.id
         Button { deck.show(tab.id) } label: {
-            HStack(spacing: 5) {
+            HStack(spacing: Space.gap) {
                 symbol
                 Text(deck.title(of: tab)).lineLimit(1).truncationMode(.middle)
             }

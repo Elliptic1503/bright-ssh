@@ -155,7 +155,7 @@ private struct TransferRow: View {
     @State private var showsIssues = false
 
     var body: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: Space.s) {
             symbol.frame(width: 20)
             VStack(alignment: .leading, spacing: 3) {
                 HStack {
@@ -240,7 +240,7 @@ private struct IssueList: View {
 
     var body: some View {
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: 10) {
+            LazyVStack(alignment: .leading, spacing: Space.s) {
                 ForEach(Array(issues.enumerated()), id: \.offset) { _, issue in
                     VStack(alignment: .leading, spacing: 2) {
                         Text(issue.name).fontWeight(.medium).lineLimit(2).truncationMode(.middle)
@@ -296,7 +296,7 @@ private struct ConflictSheet: View {
             Text(taken.count == 1 ? "There's already a file with this name" : "\(taken.count) of these files are already there").font(.headline).accessibilityAddTraits(.isHeader)
             Text("Replacing \(taken.count == 1 ? "it" : "them") \(isUpload ? "on \(browser.name)" : "on this Mac") can't be undone.").foregroundStyle(.quiet)
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 4) {
+                LazyVStack(alignment: .leading, spacing: Space.xs) {
                     ForEach(taken, id: \.self) { Text($0).font(.callout.monospaced()).lineLimit(1).truncationMode(.middle).help($0) }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading).padding(Space.s)
@@ -325,8 +325,8 @@ private struct PermissionsSheet: View {
     private var value: UInt32? { octal.count >= 3 ? UInt32(octal, radix: 8).flatMap { $0 <= 0o7777 ? $0 : nil } : nil }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: Space.m) {
+            VStack(alignment: .leading, spacing: Space.xs) {
                 Text("Permissions").font(.headline).accessibilityAddTraits(.isHeader)
                 Text(items.count == 1 ? items[0].path.display : "\(items.count) items. All of them get the same permissions.").foregroundStyle(.quiet).lineLimit(2).truncationMode(.middle)
             }

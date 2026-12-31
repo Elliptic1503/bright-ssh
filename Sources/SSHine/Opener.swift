@@ -40,7 +40,7 @@ struct Opener: View {
                     Image(systemName: "magnifyingglass").foregroundStyle(.quiet).accessibilityHidden(true)
                     OpenerField(text: $text, prompt: "Server, user@host:port or snippet") { move($0, $1) } submit: { act($0, withOption: $1) } cancel: { close() }
                 }
-                .font(.title2).padding(.horizontal, 14).frame(height: 46)
+                .font(.title2).padding(.horizontal, Space.m).frame(height: 46)
                 Divider()
                 VStack(spacing: 0) {
                     ForEach(Array(found.enumerated()), id: \.element.id) { row, suggestion in
@@ -53,7 +53,7 @@ struct Opener: View {
                             .foregroundStyle(.quiet).padding(Space.m)
                     }
                 }
-                .padding(6)
+                .padding(Space.gap)
             }
             .frame(width: 560)
             .glassEffect(.regular.tint(.panel), in: .rect(cornerRadius: Radius.large))

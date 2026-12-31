@@ -106,11 +106,11 @@ struct ServerRow: View {
         let concerns = model.concerns(of: server), mark = model.mark(of: server, concerns), status = model.status(of: server)
         // The colours are too faint on the grey of a selected row.
         let isPlain = prominence == .increased || model.current?.id == server.id
-        HStack(spacing: 6) {
+        HStack(spacing: Space.gap) {
             MarkView(mark: mark)
             // A long name needs all the room there is.
             ViewThatFits(in: .horizontal) {
-                HStack(spacing: 6) {
+                HStack(spacing: Space.gap) {
                     Text(server.displayName)
                     if let detail = model.details[server.id] { Text(detail).foregroundStyle(isPlain ? AnyShapeStyle(.primary.opacity(0.85)) : AnyShapeStyle(.quiet)) }
                 }

@@ -50,7 +50,7 @@ struct SheetProblem: View {
     init(_ text: String) { self.text = text }
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 6) {
+        HStack(alignment: .firstTextBaseline, spacing: Space.gap) {
             Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Color.warning).accessibilityHidden(true)
             Text(text).textSelection(.enabled)
         }
@@ -64,7 +64,7 @@ struct ConfigChangeView: View {
     let change: SharedConfig.Change
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: Space.m) {
             VStack(alignment: .leading, spacing: 0) {
                 Text((change.file as NSString).abbreviatingWithTildeInPath).font(.callout).foregroundStyle(.quiet).padding(Space.s)
                 Divider()
@@ -76,7 +76,7 @@ struct ConfigChangeView: View {
                     if !change.context.isEmpty { line(" ", "…", nil) }
                     if change.added != nil { removed }
                 }
-                .padding(.vertical, 8)
+                .padding(.vertical, Space.s)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(.quaternary.opacity(0.5), in: .rect(cornerRadius: Radius.medium))
@@ -87,12 +87,12 @@ struct ConfigChangeView: View {
     private var removed: some View { ForEach(change.removed, id: \.self) { line("−", $0, .alarm) } }
 
     private func line(_ mark: String, _ text: String, _ colour: Color?) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
+        HStack(alignment: .firstTextBaseline, spacing: Space.s) {
             Text(mark).foregroundStyle(colour ?? .quietText)
             Text(text.isEmpty ? " " : text).foregroundStyle(colour == nil ? Color.quietText : .primary).lineLimit(1).truncationMode(.middle)
         }
         .font(.callout.monospaced())
-        .padding(.horizontal, 8)
+        .padding(.horizontal, Space.s)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background((colour ?? .clear).opacity(0.14))
     }

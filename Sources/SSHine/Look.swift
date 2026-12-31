@@ -5,6 +5,8 @@ import SwiftUI
 
 enum Space {
     static let xs: CGFloat = 4, s: CGFloat = 8, m: CGFloat = 12, l: CGFloat = 20, xl: CGFloat = 32
+    /// Between a symbol and its words, and above and below what's in a thin bar.
+    static let gap: CGFloat = 6
 }
 
 enum Radius {
@@ -231,5 +233,17 @@ struct Flow: Layout {
     func explicitAlignment(of guide: VerticalAlignment, in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGFloat? {
         guard guide == .firstTextBaseline, let first = subviews.first else { return nil }
         return bounds.minY + first.dimensions(in: .unspecified)[.firstTextBaseline]
+    }
+}
+
+/// A key's fingerprint. Text normally adds a hyphen where a long word goes on in the next line, and here that would
+/// look like part of the fingerprint. No language, no hyphens.
+struct Fingerprint: View {
+    let text: String, font: Font
+
+    init(_ text: String, font: Font = .callout) { (self.text, self.font) = (text, font) }
+
+    var body: some View {
+        Text(text).font(font.monospaced()).typesettingLanguage(.init(identifier: "zxx")).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
     }
 }

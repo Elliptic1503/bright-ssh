@@ -97,6 +97,4 @@ public struct ConcernLog: Codable, Equatable, Sendable {
     mutating func rename(_ old: Server.ID, to new: Server.ID) {
         if let dates = started.removeValue(forKey: old) { started[new] = dates }
     }
-
-    public mutating func keepOnly(_ servers: Set<Server.ID>) { started = started.filter { servers.contains($0.key) } }
 }

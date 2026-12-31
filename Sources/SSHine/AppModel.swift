@@ -361,11 +361,6 @@ final class AppModel {
         state.loginChecks.contains(server.id) || liveStats[server.target] != nil ? logins[server.target] : nil
     }
 
-    /// Login checks of a server have stopped until someone looks at it.
-    func hasStoppedLogin(_ server: Server) -> Bool {
-        state.loginChecks.contains(server.id) && !state.hidden.contains(server.id) && logins[server.target]?.problem?.needsUser == true
-    }
-
     /// Nil until something has logged in.
     func keyExchange(of server: Server) -> KeyExchange? { keyExchanges[server.target.withoutUser] }
 

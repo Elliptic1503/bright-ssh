@@ -151,7 +151,7 @@ struct EndedBar: View {
             Button("Close") { model.deck.close(pane: pane.id) }
             Button(pane.wayOn.title) { pane.goOn() }.buttonStyle(.borderedProminent).help("\(pane.wayOn.title) (↩)")
         }
-        .padding(.horizontal, Space.m).padding(.vertical, 6)
+        .padding(.horizontal, Space.m).padding(.vertical, Space.gap)
         .background(.bar)
         .overlay(alignment: .top) { Divider() }
     }

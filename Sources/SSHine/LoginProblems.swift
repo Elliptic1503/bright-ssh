@@ -22,8 +22,8 @@ struct LoginProblemView: View {
     let retry: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
+        VStack(alignment: .leading, spacing: Space.s) {
+            HStack(alignment: .firstTextBaseline, spacing: Space.gap) {
                 Image(systemName: problem.kind.symbol).foregroundStyle(problem.kind.colour).accessibilityHidden(true)
                 Text(problem.explanation + When.sentence(date, "Tried")).textSelection(.enabled)
             }

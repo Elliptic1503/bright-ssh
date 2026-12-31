@@ -217,7 +217,7 @@ struct KeySetupSheet: View {
                 if hasPassphrase { keychainToggle }
             } else {
                 Picker("Which", selection: $chosen) { ForEach(keys) { Text("\($0.name) (\($0.type))").tag(Optional($0.id)) } }
-                if let key = keys.first(where: { $0.id == chosen }) { LabeledContent("Fingerprint") { Text(key.fingerprint).font(.callout.monospaced()).foregroundStyle(.quiet).textSelection(.enabled) } }
+                if let key = keys.first(where: { $0.id == chosen }) { LabeledContent("Fingerprint") { Fingerprint(key.fingerprint).foregroundStyle(.quiet) } }
                 if isLocked { keychainToggle }
                 if choice?.serverTakesPostQuantum == false, keys.first(where: { $0.id == chosen })?.algorithm == KeyType.postQuantum.name {
                     SheetProblem("\(installer.server.displayName) doesn't take post-quantum keys yet, so this one won't work there.")
@@ -255,7 +255,7 @@ struct KeySetupSheet: View {
     @ViewBuilder private var progress: some View {
         HStack(spacing: Space.l) {
             ForEach(KeyInstaller.Step.allCases.filter { installer.makesKey || $0 != .create }, id: \.self) { step in
-                HStack(spacing: 6) {
+                HStack(spacing: Space.gap) {
                     symbol(step)
                     Text(title(step)).fontWeight(installer.phase == .running(step) ? .semibold : .regular)
                 }
@@ -269,7 +269,7 @@ struct KeySetupSheet: View {
             .overlay { RoundedRectangle(cornerRadius: Radius.medium).strokeBorder(.separator) }
         switch installer.phase {
         case .done:
-            VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: Space.gap) {
                 Label { Text("\(installer.key?.name ?? "The key") works for \(installer.account).") } icon: { Image(systemName: "checkmark.seal.fill").foregroundStyle(Color.good) }
                     .font(.headline)
                 Text("\(installer.wasThereAlready ? "It was on the server already, so nothing was changed. " : "")Should ssh always use this key for \(installer.server.displayName)? It then leaves out the other keys in your agent, here and in Terminal.")

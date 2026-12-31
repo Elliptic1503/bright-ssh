@@ -38,7 +38,7 @@ struct BroadcastBar: View {
             } else { Button("Stop") { deck.stopBroadcast() }.help("Stop broadcasting (⇧⌘I)") }
         }
         .foregroundStyle(isChoosing ? AnyShapeStyle(.primary) : AnyShapeStyle(.white))
-        .padding(.horizontal, Space.m).padding(.vertical, 7)
+        .padding(.horizontal, Space.m).padding(.vertical, Space.gap)
         .background(isChoosing ? AnyShapeStyle(Color.broadcast.opacity(0.16)) : AnyShapeStyle(Color.broadcastBar), ignoresSafeAreaEdges: [])
         .transformEnvironment(\.colorScheme) { if !isChoosing { $0 = .dark } }
         .focusable(isChoosing).focusEffectDisabled().focused($hasFocus)
@@ -83,7 +83,7 @@ private struct BroadcastCheckbox: View {
                 Text(label).lineLimit(1).truncationMode(.middle).frame(maxWidth: 200).fixedSize()
                 if !pane.isConnected { Text("not logged in") }
             }
-            .padding(.horizontal, 5).padding(.vertical, 1)
+            .padding(.horizontal, Space.xs).padding(.vertical, 1)
             .overlay { if isCurrent { RoundedRectangle(cornerRadius: Radius.small).strokeBorder(.tint, lineWidth: 2) } }
             .contentShape(.rect)
         }
@@ -133,9 +133,9 @@ struct SendSheet: View {
                 Text("Each line can run as a command as soon as it's pasted.").foregroundStyle(.quiet)
             }
             ScrollView {
-                VStack(alignment: .leading, spacing: 5) {
+                VStack(alignment: .leading, spacing: Space.xs) {
                     ForEach(servers(targets), id: \.pane.id) { entry in
-                        HStack(spacing: 8) {
+                        HStack(spacing: Space.s) {
                             Image(systemName: broadcastSymbol).foregroundStyle(Color.broadcast)
                             Text(entry.pane.name).fontWeight(.medium)
                             Text(entry.pane.address).foregroundStyle(.quiet).lineLimit(1).truncationMode(.middle)

@@ -136,7 +136,7 @@ struct PaneView: View {
             Button("Ignore") { pane.askedForClipboard = false }
             Button("Allow for All Servers") { model.setAllowsClipboard(true); pane.askedForClipboard = false }
         }
-        .padding(.horizontal, Space.m).padding(.vertical, 6).background(.bar)
+        .padding(.horizontal, Space.m).padding(.vertical, Space.gap).background(.bar)
         .overlay(alignment: .top) { Divider() }
     }
 }
@@ -150,7 +150,7 @@ private struct PaneHeader: View {
 
     var body: some View {
         let deck = model.deck, role = deck.broadcast.isOn ? deck.broadcastRole(of: pane) : nil
-        HStack(spacing: 6) {
+        HStack(spacing: Space.gap) {
             Text(pane.name).fontWeight(.semibold).foregroundStyle(isFocused ? Color.primary : .quietText).lineLimit(1).truncationMode(.middle).layoutPriority(1)
             Text(pane.user).foregroundStyle(.quiet).lineLimit(1)
             Spacer(minLength: 0)
@@ -161,7 +161,7 @@ private struct PaneHeader: View {
                 .opacity(isHovering ? 1 : 0)
         }
         .font(.callout)
-        .padding(.leading, 10).padding(.trailing, 6)
+        .padding(.leading, Space.s).padding(.trailing, Space.gap)
         .frame(height: Height.paneHeader)
         .background {
             Color(nsColor: .windowBackgroundColor)

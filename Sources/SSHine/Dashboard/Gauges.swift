@@ -123,7 +123,7 @@ struct WaterGauge: View {
         .overlay { GaugeText(value: amount, title: "Memory") }
         .aspectRatio(1, contentMode: .fit)
         // As big as the sun without its longest rays.
-        .padding(8)
+        .padding(Space.s)
         .accessibilityElement()
         .accessibilityLabel("Memory")
         .accessibilityValue("\(amount), \(level.formatted(.percent.precision(.fractionLength(0))))")

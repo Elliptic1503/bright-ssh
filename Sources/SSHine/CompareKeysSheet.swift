@@ -25,7 +25,7 @@ struct CompareKeysSheet: View {
                     ForEach(rows, id: \.self) { row in
                         VStack(alignment: .leading, spacing: 2) {
                             Text(row.title).font(.callout).foregroundStyle(.quiet)
-                            Text(row.key.fingerprint).font(.body.monospaced()).textSelection(.enabled)
+                            Fingerprint(row.key.fingerprint, font: .body)
                         }
                         .accessibilityElement(children: .combine)
                     }

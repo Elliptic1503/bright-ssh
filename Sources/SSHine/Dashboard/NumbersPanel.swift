@@ -11,7 +11,7 @@ struct NumbersPanel: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 6) {
+            HStack(spacing: Space.gap) {
                 Text(pane.name).fontWeight(.semibold).lineLimit(1).truncationMode(.middle).layoutPriority(1)
                 Text("Live numbers").foregroundStyle(.quiet).lineLimit(1)
                 Spacer(minLength: 0)
@@ -21,7 +21,7 @@ struct NumbersPanel: View {
                     .opacity(isHovering ? 1 : 0)
             }
             .font(.callout)
-            .padding(.leading, Space.m).padding(.trailing, 6)
+            .padding(.leading, Space.m).padding(.trailing, Space.gap)
             .frame(height: Height.paneHeader)
             .onHover { isHovering = $0 }
             if let stats = pane.stats {
@@ -127,7 +127,7 @@ private struct LiveNumbers: View {
 
     private func gauges(_ frame: StatsFrame) -> some View {
         HStack(alignment: .top, spacing: Space.m) {
-            VStack(spacing: 6) {
+            VStack(spacing: Space.gap) {
                 SunGauge(value: frame.cpu).frame(maxWidth: 150)
                 HStack(spacing: Space.xs) {
                     if frame.cpu >= SunGauge.limit { Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Color.warning).accessibilityLabel("Flat out") }
@@ -135,7 +135,7 @@ private struct LiveNumbers: View {
                 }
             }
             .frame(maxWidth: .infinity)
-            VStack(spacing: 6) {
+            VStack(spacing: Space.gap) {
                 WaterGauge(level: frame.memory.fraction, amount: Self.size(frame.memory.used)).frame(maxWidth: 150)
                 Text("of \(Self.size(frame.memory.total)) in use").foregroundStyle(.quiet)
             }
@@ -156,7 +156,7 @@ private struct LiveNumbers: View {
         if !disks.isEmpty {
             // Full ones first. The rest stay in the server's order, so that nothing trades places as files come and go.
             let sorted = disks.filter(\.isNearlyFull) + disks.filter { !$0.isNearlyFull }, limit = 5
-            VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: Space.s) {
                 Text(disks.count == 1 ? "Disk" : "Disks").font(.headline).accessibilityAddTraits(.isHeader)
                 ForEach(showsAllDisks ? sorted : Array(sorted.prefix(limit))) { DiskRow(disk: $0) }
                 if sorted.count > limit { Button(showsAllDisks ? "Show Fewer" : "Show All \(sorted.count)") { showsAllDisks.toggle() }.buttonStyle(.link) }
@@ -168,7 +168,7 @@ private struct LiveNumbers: View {
 
     private func history(_ frame: StatsFrame) -> some View {
         let peak = stats.samples.lazy.map { max($0.frame.download, $0.frame.upload) }.max() ?? 0
-        return VStack(alignment: .leading, spacing: 10) {
+        return VStack(alignment: .leading, spacing: Space.s) {
             Text("Last \(Int(LiveStats.window / 60)) minutes").font(.headline).accessibilityAddTraits(.isHeader)
             HistoryChart(title: "CPU", samples: stats.samples, lines: [.init(name: "CPU", colour: .primary, value: \.cpu)], top: 1, moment: $moment) { Self.percent($0.cpu) }
             CoreBars(cores: frame.cores)
@@ -182,7 +182,7 @@ private struct LiveNumbers: View {
     // MARK: Details
 
     private func details(_ frame: StatsFrame) -> some View {
-        Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: Space.m, verticalSpacing: 6) {
+        Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: Space.m, verticalSpacing: Space.gap) {
             if frame.load.count == 3 {
                 row("Load", frame.load.map { $0.formatted(.number.precision(.fractionLength(2))) }.joined(separator: "  "))
                     .help("Over 1, 5 and 15 minutes. At \(frame.cores.count), \(frame.cores.count == 1 ? "the core is" : "all cores are") busy.")
@@ -236,7 +236,7 @@ private struct DiskRow: View {
 
     var body: some View {
         let isFull = disk.isNearlyFull, amount = Amount(disk.space)
-        VStack(alignment: .leading, spacing: 5) {
+        VStack(alignment: .leading, spacing: Space.xs) {
             // The bar shows the rest, so in a narrow column what's left of a full one is enough.
             ViewThatFits(in: .horizontal) { labels(true); labels(!isFull) }
             UsageBar(fraction: disk.space.fraction, colour: isFull ? .warning : .secondary)

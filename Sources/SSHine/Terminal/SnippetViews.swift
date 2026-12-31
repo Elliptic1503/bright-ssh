@@ -141,7 +141,7 @@ struct SnippetSheet: View {
             TextField("Name", text: $name, prompt: Text("Name, such as Disk space")).accessibilityLabel("Name").textFieldStyle(.roundedBorder)
             TextEditor(text: $command).font(.body.monospaced()).scrollContentBackground(.hidden)
                 .autocorrectionDisabled()
-                .padding(6).frame(height: 120).background(.background, in: .rect(cornerRadius: Radius.small))
+                .padding(Space.gap).frame(height: 120).background(.background, in: .rect(cornerRadius: Radius.small))
                 .overlay { RoundedRectangle(cornerRadius: Radius.small).strokeBorder(.separator) }
                 .accessibilityLabel("Command")
             Text("Snippets are saved as plain text, so don't put passwords in them.").font(.callout).foregroundStyle(.quiet)

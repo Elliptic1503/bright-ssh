@@ -94,7 +94,7 @@ struct Inspector: View {
         let inherited = origins?.inherited
         InspectorSection("Connection") {
             if let problem = server.problem, server.resolved == nil { Text(problem).foregroundStyle(.quiet).textSelection(.enabled) }
-            Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: Space.m, verticalSpacing: 10) {
+            Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: Space.m, verticalSpacing: Space.m) {
                 if model.snapshot.needsOwnName(server), draft.isChanged {
                     row("Name", "ssh can't keep the ports of \(server.target.host) apart, so this one needs a name.") {
                         TextField("Name", text: $draft.ownName, prompt: prompt(suggestedName)).focused($focus, equals: .name).accessibilityLabel("Name")
@@ -142,7 +142,7 @@ struct Inspector: View {
         @Bindable var draft = draft
         let values = origins?.inherited.values
         return DisclosureGroup("More options", isExpanded: $showsMore) {
-            VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: Space.m) {
                 Toggle("Offer only this key, not the others in the agent", isOn: $draft.fields.onlyThisKey)
                 Toggle("Let ssh keep the key's passphrase in the Keychain",
                        isOn: Binding(get: { draft.fields.useKeychain ?? (values?["usekeychain"]?.first == "yes") }, set: { draft.fields.useKeychain = $0 }))
@@ -222,7 +222,7 @@ struct Inspector: View {
     private func saveBar(_ draft: SettingsDraft) -> some View {
         VStack(alignment: .leading, spacing: Space.s) {
             if let problem = draft.problem {
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                HStack(alignment: .firstTextBaseline, spacing: Space.gap) {
                     Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Color.warning).accessibilityHidden(true)
                     Text(problem).textSelection(.enabled)
                 }
@@ -291,7 +291,7 @@ struct Inspector: View {
             if let report {
                 if let problem = report.problem { LoginProblemView(problem: problem, date: report.attemptedAt, server: server) { model.retryLogin(server.target) } }
                 if let system = report.system {
-                    Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: Space.m, verticalSpacing: 6) {
+                    Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: Space.m, verticalSpacing: Space.gap) {
                         fact("Reboot", Self.title(system.reboot), help: system.reboot.reason)
                         fact("System", system.name)
                         fact("Kernel", system.kernel)
@@ -318,12 +318,12 @@ struct Inspector: View {
             if server.keys.isEmpty { Text("None stored yet. ssh shows you the fingerprint the first time you connect.").foregroundStyle(.quiet) }
             ForEach(server.keys) { key in
                 VStack(alignment: .leading, spacing: 2) {
-                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    HStack(alignment: .firstTextBaseline, spacing: Space.gap) {
                         Text(HostKeyFingerprint.displayName(forKeyType: key.keyType))
                         if key.marker == .revoked { Label("Revoked", systemImage: Concern.Kind.hostKeyChanged.symbol).foregroundStyle(Color.alarm) }
                         if key.marker == .certAuthority { Text("Certificate authority").foregroundStyle(.quiet) }
                     }
-                    Text(key.fingerprint ?? "Unreadable key").font(.callout.monospaced()).textSelection(.enabled)
+                    if let fingerprint = key.fingerprint { Fingerprint(fingerprint) } else { Text("Unreadable key") }
                     Text((["known_hosts, line \(key.line)", key.isHashed ? "hashed" : "", key.comment]).filter { !$0.isEmpty }.joined(separator: ", ")).font(.callout).foregroundStyle(.quiet)
                 }
                 .accessibilityElement(children: .combine)
@@ -341,7 +341,7 @@ struct Inspector: View {
     /// How the last login agreed on its secret, and what that means.
     private func keyExchange(_ exchange: KeyExchange) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
+            HStack(alignment: .firstTextBaseline, spacing: Space.gap) {
                 if exchange.isPostQuantum == false { Image(systemName: KeyExchange.classicalSymbol).foregroundStyle(Color.warning).accessibilityHidden(true) }
                 Text(exchange.isPostQuantum == true ? "Post-quantum key exchange" : exchange.isPostQuantum == false ? "Key exchange isn't post-quantum yet" : "Key exchange")
             }
@@ -387,7 +387,7 @@ private struct InspectorSection<Content: View>: View {
     init(_ title: String, @ViewBuilder content: () -> Content) { self.title = title; self.content = content() }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: Space.m) {
             Text(title).font(.headline).accessibilityAddTraits(.isHeader)
             content
         }
