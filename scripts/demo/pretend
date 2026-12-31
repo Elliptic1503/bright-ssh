@@ -1,0 +1,54 @@
+#!/usr/bin/perl
+# Answers for uname, grep, cat, df, uptime and free with made-up numbers for the server this container plays.
+# Anything they aren't asked about /proc or the disks goes to the real program.
+use strict; use warnings;
+my $GB = 1024 ** 2; # in KB
+my %servers = (
+  # cpu is the average load of a core, swing how far it moves. Memory in GB. Disks: mount, size and used in GB.
+  aurora     => { cores => 8,  cpu => .24, swing => .14, mem => 16,  used => .42, swap => 4,  swapped => .03, load => 2.1, down => 3.1e6, up => 9e5, days => 23.4, disks => [['/', 80, 41], ['/var/lib/docker', 200, 96]] },
+  media      => { cores => 4,  cpu => .71, swing => .22, mem => 32,  used => .63, swap => 8,  swapped => .11, load => 3.4, down => 4e5, up => 2.7e7, days => 61.2, distro => 'Ubuntu 24.04.3 LTS', id => 'ubuntu', kernel => '6.8.0-90-generic', disks => [['/', 120, 48], ['/srv/media', 14900, 14390], ['/srv/photos', 3600, 2110]] },
+  backup     => { cores => 2,  cpu => .02, swing => .012, mem => 4,  used => .18, swap => 0,  load => .04, down => 2e3, up => 1e3, days => 212.7, disks => [['/', 20, 6], map { ["/mnt/borg-$_", 8000, 900 * $_] } 1 .. 7] },
+  lighthouse => { cores => 2,  cpu => .11, swing => .06, mem => 8,   used => .37, swap => 2,  swapped => .01, load => .3, down => 9e4, up => 1.2e5, days => 97.1, distro => 'Ubuntu 26.04 LTS', id => 'ubuntu', kernel => '7.0.0-14-generic', reboot => 'linux-image-7.0.0-18-generic libc6', disks => [['/', 40, 22]] },
+  cruncher   => { cores => 64, cpu => .93, swing => .05, mem => 256, used => .96, swap => 0,  load => 81.5, down => 3e7, up => 2e7, days => 4.2, distro => 'Rocky Linux 10.1 (Red Quartz)', id => 'rocky', kernel => '6.12.0-124.el10.x86_64', disks => [['/', 100, 37], ['/scratch', 7000, 6440]] },
+  gateway    => { system => 'FreeBSD', kernel => '14.3-RELEASE', machine => 'amd64', cores => 4 },
+);
+my ($name) = $0 =~ m{([^/]+)$};
+chomp(my $host = do { open my $f, '<', '/proc/sys/kernel/hostname' or die; <$f> });
+my %s = (system => 'Linux', machine => 'x86_64', distro => 'Debian GNU/Linux 13 (trixie)', id => 'debian', kernel => '6.12.57+deb13-amd64', reboot => '',
+  cores => 2, cpu => .06, swing => .03, mem => 4, used => .3, swap => 1, swapped => 0, load => .1, down => 2e4, up => 2e4, days => 40, disks => [['/', 40, 15]], %{ $servers{$host} || {} });
+if ($name eq 'pretend') { print map { "$_->[0]='$_->[1]'\n" } ['DISTRO', $s{distro}], ['ID', $s{id}], ['KERNEL', $s{kernel}], ['REBOOT', $s{reboot}]; exit }
+my $all = join ' ', @ARGV;
+sub real { exec "/usr/bin/$name", @ARGV or exit 127 }
+# Counters that only go up, whose slope is the load at that moment.
+my ($awake) = do { open my $f, '<', '/proc/uptime' or die; split ' ', <$f> };
+my $t = $awake + $s{days} * 86400;
+sub busy { my ($i) = @_; my $a = $s{swing} * .6; my $b = $s{swing} * .4; my $own = $s{cpu} * (.82 + .36 * (($i * 37 % 19) / 19)); $own = 1 - $s{swing} if $own > 1 - $s{swing};
+  $own * $t - $a * 23 * cos($t / 23 + $i * 1.7) - $b * 6.1 * cos($t / 6.1 + $i * 2.9) }
+sub flow { my ($rate, $shift) = @_; $rate * ($t - .6 * 19 * cos($t / 19 + $shift) - .3 * 4.7 * cos($t / 4.7 + $shift)) }
+my $load = $s{load} * (1 + .08 * sin($t / 41));
+
+if ($name eq 'uname') {
+  my %answer = ('-s' => $s{system}, '-r' => $s{kernel}, '-v' => '#1 SMP', '-m' => $s{machine}, '-a' => "$s{system} $host $s{kernel} #1 SMP $s{machine}", '-n' => $host);
+  my $text = $answer{$all || '-s'}; real() unless defined $text; print "$text\n";
+} elsif ($name eq 'grep' && $all =~ m{/proc/stat}) {
+  my $line = sub { my ($label, $busy, $total) = @_; printf "%s %d 0 %d %d 0 0 0 0 0 0\n", $label, $busy * 72, $busy * 28, ($total - $busy) * 100 };
+  my @busy = map { busy($_) } 0 .. $s{cores} - 1; my $sum = 0; $sum += $_ for @busy;
+  $line->('cpu', $sum, $t * $s{cores}); $line->("cpu$_", $busy[$_], $t) for 0 .. $#busy;
+  my $total = $s{mem} * $GB; my $free = $total * (1 - $s{used} * (1 + .012 * sin($t / 31)));
+  printf "MemTotal: %d kB\nMemFree: %d kB\nMemAvailable: %d kB\nBuffers: 0 kB\nCached: %d kB\nSwapTotal: %d kB\nSwapFree: %d kB\n", $total, $free * .3, $free, $free * .6, $s{swap} * $GB, $s{swap} * $GB * (1 - ($s{swapped} || 0));
+} elsif ($name eq 'cat' && $all =~ m{/proc/loadavg}) {
+  printf "%.2f %.2f %.2f 1/300 4242\n%.2f 0.00\nInter-|\n face |\n", $load, $s{load} * .94, $s{load} * .83, $t;
+  printf "  eth0: %d 0 0 0 0 0 0 0 %d 0 0 0 0 0 0 0\n", flow($s{down}, 0), flow($s{up}, 2);
+} elsif ($name eq 'cat' && $all =~ m{/proc/net/route}) { print "Iface\tDestination\tGateway\neth0\t00000000\t010011AC\n";
+} elsif ($name eq 'grep' && $all =~ m{/proc/mounts} && $all !~ /lxcfs/) { print "/dev/sd$_ $s{disks}[$_][0] ext4 rw 0 0\n" for 0 .. $#{ $s{disks} };
+} elsif ($name eq 'grep' && $all =~ m{lxcfs}) { exit 1;
+} elsif ($name eq 'df') {
+  my $human = $all =~ /h/;
+  print $human ? "Filesystem      Size  Used Avail Use% Mounted on\n" : "Filesystem 1024-blocks Used Available Capacity Mounted on\n";
+  my $i = 0;
+  for (@{ $s{disks} }) { my ($mount, $size, $used) = @$_; my $percent = int($used / $size * 100 + .999); $i++;
+    if ($human) { my $f = sub { $_[0] >= 1000 ? sprintf('%.1fT', $_[0] / 1024) : "$_[0]G" }; printf "%-15s %4s  %4s  %4s %3d%% %s\n", "/dev/sd" . chr(96 + $i) . "1", $f->($size), $f->($used), $f->($size - $used), $percent, $mount }
+    else { printf "/dev/sd%s1 %d %d %d %d%% %s\n", chr(96 + $i), $size * $GB, $used * $GB, ($size - $used) * $GB, $percent, $mount } }
+} elsif ($name eq 'uptime') { printf " %02d:%02d:%02d up %d days, %d users,  load average: %.2f, %.2f, %.2f\n", (localtime)[2, 1, 0], $s{days}, 1, $load, $s{load} * .94, $s{load} * .83;
+} elsif ($name eq 'free') { my $u = $s{mem} * $s{used}; printf "%15s %11s %11s %11s\n%-7s %7.1fGi %8.1fGi %8.1fGi\n", 'total', 'used', 'free', 'available', 'Mem:', $s{mem}, $u, ($s{mem} - $u) * .3, $s{mem} - $u;
+} else { real() }
