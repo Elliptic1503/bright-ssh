@@ -16,13 +16,15 @@ enum Height {
     static let tabs: CGFloat = 32, tab: CGFloat = 24, paneHeader: CGFloat = 24, bar: CGFloat = 36
 }
 
-extension Color {
+nonisolated extension Color {
     /// Needs a person, but not this minute. Always next to a symbol or a word, like `alarm`.
     static let warning = adaptive(light: 0x9E5400, dark: 0xFFA840, strongLight: 0x7A3F00, strongDark: 0xFFC078)
     /// Doesn't work, or may be dangerous.
     static let alarm = adaptive(light: 0xC21717, dark: 0xFF6B66, strongLight: 0x9A0B0B, strongDark: 0xFF9994)
-    /// A new line in a file.
-    static let added = adaptive(light: 0x1F7A33, dark: 0x5BD075)
+    /// Something somebody asked about is fine, or was added. Servers that are simply healthy stay grey.
+    static let good = adaptive(light: 0x1B7030, dark: 0x5BD075, strongLight: 0x0F5220, strongDark: 0x8BE59E)
+    /// Captions and other text that comes second. The system's own grey is too pale for small text.
+    static let quietText = adaptive(light: 0x5E5E63, dark: 0xA6A6AD, strongLight: 0x36363A, strongDark: 0xD6D6DB)
     /// Only broadcast uses this one.
     static let broadcast = adaptive(light: 0xC2175C, dark: 0xF0578F, strongLight: 0x99104A, strongDark: 0xFF8CB5)
     /// Dark enough for white text in both appearances.
@@ -36,7 +38,14 @@ extension Color {
     }
 }
 
-extension NSColor {
+/// `quietText`, but light on a selected row, where the accent colour is behind it.
+struct Quiet: ShapeStyle {
+    func resolve(in environment: EnvironmentValues) -> Color { environment.backgroundProminence == .increased ? .white.opacity(0.9) : .quietText }
+}
+
+extension ShapeStyle where Self == Quiet { static var quiet: Quiet { Quiet() } }
+
+nonisolated extension NSColor {
     static let terminal = adaptive(light: 0xFCFCFB, dark: 0x13151A)
 
     /// The last two are for people who've turned on Increase Contrast.
@@ -72,8 +81,8 @@ enum Mark: Hashable {
 
     var colour: Color {
         switch self {
-        case .online: .secondary.opacity(0.55)
-        case .unknown: .secondary
+        case .online: .quietText.opacity(0.7)
+        case .unknown: .quietText
         case .concern(let kind): kind.colour
         }
     }

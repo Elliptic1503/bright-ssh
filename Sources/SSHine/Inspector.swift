@@ -80,7 +80,7 @@ struct Inspector: View {
             MarkView(mark: model.mark(of: server), size: 15).alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 5 }
             VStack(alignment: .leading, spacing: Space.xs) {
                 Text(server.displayName).font(.title3.weight(.semibold)).textSelection(.enabled).accessibilityAddTraits(.isHeader)
-                Text(model.isChecking(server) ? "Checking now…" : model.status(of: server).summary).foregroundStyle(.secondary)
+                Text(model.isChecking(server) ? "Checking now…" : model.status(of: server).summary).foregroundStyle(.quiet)
             }
             .fixedSize(horizontal: false, vertical: true)
             .frame(minWidth: 160, maxWidth: .infinity, alignment: .leading)
@@ -93,7 +93,7 @@ struct Inspector: View {
         @Bindable var draft = draft
         let inherited = origins?.inherited
         InspectorSection("Connection") {
-            if let problem = server.problem, server.resolved == nil { Text(problem).foregroundStyle(.secondary).textSelection(.enabled) }
+            if let problem = server.problem, server.resolved == nil { Text(problem).foregroundStyle(.quiet).textSelection(.enabled) }
             Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: Space.m, verticalSpacing: 10) {
                 if model.snapshot.needsOwnName(server), draft.isChanged {
                     row("Name", "ssh can't keep the ports of \(server.target.host) apart, so this one needs a name.") {
@@ -174,10 +174,10 @@ struct Inspector: View {
 
     private func row(_ title: String, _ source: String, @ViewBuilder content: () -> some View) -> some View {
         GridRow {
-            Text(title).foregroundStyle(.secondary)
+            Text(title).foregroundStyle(.quiet)
             VStack(alignment: .leading, spacing: 3) {
                 content()
-                if !source.isEmpty { Text(source).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true).frame(minWidth: 100, alignment: .leading) }
+                if !source.isEmpty { Text(source).font(.callout).foregroundStyle(.quiet).fixedSize(horizontal: false, vertical: true).frame(minWidth: 100, alignment: .leading) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityElement(children: .contain).accessibilityHint(source)
@@ -185,7 +185,7 @@ struct Inspector: View {
     }
 
     /// The value that applies if the field stays empty. It has to be readable, so it isn't as pale as other prompts.
-    private func prompt(_ text: String?) -> Text { Text(text ?? "").foregroundStyle(.secondary) }
+    private func prompt(_ text: String?) -> Text { Text(text ?? "").foregroundStyle(.quiet) }
 
     private func sourceName(_ key: String) -> String {
         switch origins?.source(of: key, isSetHere: false) {
@@ -226,7 +226,7 @@ struct Inspector: View {
                 .fixedSize(horizontal: false, vertical: true).frame(minWidth: 200, alignment: .leading)
             }
             HStack {
-                Text(draft.isSaving ? "Checking with ssh…" : "Terminal and other apps use these too").font(.callout).foregroundStyle(.secondary).lineLimit(2)
+                Text(draft.isSaving ? "Checking with ssh…" : "Terminal and other apps use these too").font(.callout).foregroundStyle(.quiet).lineLimit(2)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 if draft.isChanged { Button("Revert") { draft.revert() } }
                 Button("Save") { model.prepareToSave(server) }.buttonStyle(.borderedProminent)
@@ -270,7 +270,7 @@ struct Inspector: View {
         let isSaved = model.hasPassword(for: account)
         return InspectorSection("Key and password") {
             Text(isSaved ? "A password for \(account.description) is saved in your Keychain. Your keys are tried first." : "No password is saved. If no key works, ssh asks in the terminal.")
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.quiet)
             Flow(spacing: Space.s, lineSpacing: Space.s) {
                 Button("Set Up Key…") { model.keyRequest = server }
                 Button(isSaved ? "Change Password…" : "Save Password…") { model.passwordRequest = account }
@@ -295,7 +295,7 @@ struct Inspector: View {
                         if let date = report.loggedInAt { fact("Last login", When.text(date)) }
                     }
                 }
-                if report.isChecking { Text("Checking now…").foregroundStyle(.secondary) }
+                if report.isChecking { Text("Checking now…").foregroundStyle(.quiet) }
             }
         }
     }
@@ -312,26 +312,26 @@ struct Inspector: View {
 
     private var hostKeys: some View {
         InspectorSection(server.keys.count > 1 ? "Host keys" : "Host key") {
-            if server.keys.isEmpty { Text("None stored yet. ssh shows you the fingerprint the first time you connect.").foregroundStyle(.secondary) }
+            if server.keys.isEmpty { Text("None stored yet. ssh shows you the fingerprint the first time you connect.").foregroundStyle(.quiet) }
             ForEach(server.keys) { key in
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
                         Text(HostKeyFingerprint.displayName(forKeyType: key.keyType))
                         if key.marker == .revoked { Label("Revoked", systemImage: Concern.Kind.hostKeyChanged.symbol).foregroundStyle(Color.alarm) }
-                        if key.marker == .certAuthority { Text("Certificate authority").foregroundStyle(.secondary) }
+                        if key.marker == .certAuthority { Text("Certificate authority").foregroundStyle(.quiet) }
                     }
                     Text(key.fingerprint ?? "Unreadable key").font(.callout.monospaced()).textSelection(.enabled)
-                    Text((["known_hosts, line \(key.line)", key.isHashed ? "hashed" : "", key.comment]).filter { !$0.isEmpty }.joined(separator: ", ")).font(.callout).foregroundStyle(.secondary)
+                    Text((["known_hosts, line \(key.line)", key.isHashed ? "hashed" : "", key.comment]).filter { !$0.isEmpty }.joined(separator: ", ")).font(.callout).foregroundStyle(.quiet)
                 }
                 .accessibilityElement(children: .combine)
             }
-            if let files = otherKeyFiles { Text("Your ssh config also looks in \(files).").foregroundStyle(.secondary) }
+            if let files = otherKeyFiles { Text("Your ssh config also looks in \(files).").foregroundStyle(.quiet) }
             Flow(spacing: Space.s, lineSpacing: Space.s) {
                 Button("Compare with Server…") { model.compareRequest = server }.disabled(server.resolved == nil).help("Asks the server for its current key without logging in")
                 if server.keys.contains(where: { $0.marker == nil }) { Button("Remove Stored Keys…") { confirmsKeyRemoval = true } }
             }
             if let exchange = model.keyExchange(of: server) { keyExchange(exchange).padding(.top, Space.xs) }
-            Text(listed).font(.callout).foregroundStyle(.secondary).textSelection(.enabled)
+            Text(listed).font(.callout).foregroundStyle(.quiet).textSelection(.enabled)
         }
     }
 
@@ -344,7 +344,7 @@ struct Inspector: View {
             }
             Text(exchange.name).font(.callout.monospaced()).textSelection(.enabled)
             if exchange.isPostQuantum == false {
-                Text("A quantum computer may one day read what someone records today. OpenSSH 9.0 or later on the server usually fixes this.").font(.callout).foregroundStyle(.secondary)
+                Text("A quantum computer may one day read what someone records today. OpenSSH 9.0 or later on the server usually fixes this.").font(.callout).foregroundStyle(.quiet)
             }
         }
         .accessibilityElement(children: .combine)
@@ -370,7 +370,7 @@ struct Inspector: View {
 
     private func fact(_ title: String, _ value: String, help: String? = nil) -> some View {
         GridRow {
-            Text(title).foregroundStyle(.secondary)
+            Text(title).foregroundStyle(.quiet)
             Text(value).textSelection(.enabled).fixedSize(horizontal: false, vertical: true).frame(minWidth: 100, maxWidth: .infinity, alignment: .leading).help(help ?? "")
         }
         .accessibilityElement(children: .combine)

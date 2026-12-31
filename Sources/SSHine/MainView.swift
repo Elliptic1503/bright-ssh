@@ -53,8 +53,8 @@ struct MainView: View {
             Button("Create") { model.addGroup(named: newGroupName, containing: request.server); newGroupName = "" }
             Button("Cancel", role: .cancel) { newGroupName = "" }
         }
-        .alert("SSHine", isPresented: Binding(get: { model.errorMessage != nil }, set: { if !$0 { model.errorMessage = nil } }),
-               presenting: model.errorMessage) { _ in Button("OK") {} } message: { Text($0) }
+        .alert(model.trouble?.title ?? "", isPresented: Binding(get: { model.trouble != nil }, set: { if !$0 { model.trouble = nil } }),
+               presenting: model.trouble) { _ in Button("OK") {} } message: { Text($0.text) }
     }
 
     // MARK: Content

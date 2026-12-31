@@ -16,7 +16,7 @@ struct OpenerButton: View {
                 Text(isShort ? "Open" : "Open a server, user@host or snippet").lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
                 Text("⌘O")
             }
-            .foregroundStyle(.secondary)
+            .foregroundStyle(.quiet)
             .frame(width: isShort ? 150 : 300)
         }
         .help("Open a server, connect to a new one or run a snippet (⌘O)")
@@ -37,7 +37,7 @@ struct Opener: View {
             Color.clear.contentShape(.rect).onTapGesture { close() }.accessibilityHidden(true)
             VStack(spacing: 0) {
                 HStack(spacing: Space.s) {
-                    Image(systemName: "magnifyingglass").foregroundStyle(.secondary).accessibilityHidden(true)
+                    Image(systemName: "magnifyingglass").foregroundStyle(.quiet).accessibilityHidden(true)
                     OpenerField(text: $text, prompt: "Server, user@host:port or snippet") { move($0, $1) } submit: { act($0, withOption: $1) } cancel: { close() }
                 }
                 .font(.title2).padding(.horizontal, 14).frame(height: 46)
@@ -50,7 +50,7 @@ struct Opener: View {
                     }
                     if found.isEmpty {
                         Text(text.isEmpty ? "Type an address, such as alice@server.example.org." : "Nothing is called that, and it isn't an address that ssh understands.")
-                            .foregroundStyle(.secondary).padding(Space.m)
+                            .foregroundStyle(.quiet).padding(Space.m)
                     }
                 }
                 .padding(6)
@@ -148,7 +148,7 @@ private struct OpenerRow: View {
         }
     }
 
-    private var detail: some View { detailText.foregroundStyle(isSelected ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary)) }
+    private var detail: some View { detailText.foregroundStyle(isSelected ? AnyShapeStyle(.primary) : AnyShapeStyle(.quiet)) }
 
     @ViewBuilder private var detailText: some View {
         switch suggestion {

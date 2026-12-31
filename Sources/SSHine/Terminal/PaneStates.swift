@@ -14,7 +14,7 @@ struct StatePage<Actions: View>: View {
                 if let mark { MarkView(mark: mark, size: 20) }
                 VStack(alignment: .leading, spacing: Space.s) {
                     Text(title).font(.title3.weight(.semibold)).accessibilityAddTraits(.isHeader)
-                    if !text.isEmpty { Text(text).foregroundStyle(.secondary).textSelection(.enabled) }
+                    if !text.isEmpty { Text(text).foregroundStyle(.quiet).textSelection(.enabled) }
                     actions.padding(.top, Space.xs)
                 }
                 .fixedSize(horizontal: false, vertical: true)
@@ -133,7 +133,7 @@ struct FailedPage: View {
     private func connectAs() {
         let name = username.trimmingCharacters(in: .whitespaces)
         guard !name.isEmpty else { return pane.reconnect() }
-        do { try InputCheck.user(name) } catch { model.errorMessage = error.localizedDescription; return }
+        do { try InputCheck.user(name) } catch { return model.report("SSHine didn't connect", error) }
         pane.reconnect(as: name, keepUsername: keepsUsername)
     }
 }

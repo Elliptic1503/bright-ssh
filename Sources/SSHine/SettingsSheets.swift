@@ -13,12 +13,12 @@ struct ConfigChangeSheet: View {
         VStack(alignment: .leading, spacing: Space.l) {
             VStack(alignment: .leading, spacing: Space.xs) {
                 Text("Add a line to your ssh config?").font(.headline).accessibilityAddTraits(.isHeader)
-                Text("SSHine keeps its settings in a file of its own. This one line makes ssh read it.").foregroundStyle(.secondary)
+                Text("SSHine keeps its settings in a file of its own. This one line makes ssh read it.").foregroundStyle(.quiet)
             }
             ConfigChangeView(change: request.change)
             if let problem { SheetProblem(problem) }
             HStack {
-                if isSaving { Text("Checking with ssh…").foregroundStyle(.secondary) }
+                if isSaving { Text("Checking with ssh…").foregroundStyle(.quiet) }
                 Spacer()
                 Button("Cancel", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)
                 Button("Add Line and Save", action: save).keyboardShortcut(.defaultAction)
@@ -66,10 +66,10 @@ struct ConfigChangeView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: .leading, spacing: 0) {
-                Text((change.file as NSString).abbreviatingWithTildeInPath).font(.callout).foregroundStyle(.secondary).padding(Space.s)
+                Text((change.file as NSString).abbreviatingWithTildeInPath).font(.callout).foregroundStyle(.quiet).padding(Space.s)
                 Divider()
                 VStack(alignment: .leading, spacing: 2) {
-                    if let added = change.added { line("+", added, .added) }
+                    if let added = change.added { line("+", added, .good) }
                     // When the line moves to the top, the old one is somewhere further down.
                     if change.added == nil { removed }
                     ForEach(Array(change.context.enumerated()), id: \.offset) { line(" ", $1, nil) }
@@ -80,7 +80,7 @@ struct ConfigChangeView: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(.quaternary.opacity(0.5), in: .rect(cornerRadius: Radius.medium))
-            Text(note).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            Text(note).foregroundStyle(.quiet).fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -88,8 +88,8 @@ struct ConfigChangeView: View {
 
     private func line(_ mark: String, _ text: String, _ colour: Color?) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Text(mark).foregroundStyle(colour ?? .secondary)
-            Text(text.isEmpty ? " " : text).foregroundStyle(colour == nil ? .secondary : .primary).lineLimit(1).truncationMode(.middle)
+            Text(mark).foregroundStyle(colour ?? .quietText)
+            Text(text.isEmpty ? " " : text).foregroundStyle(colour == nil ? Color.quietText : .primary).lineLimit(1).truncationMode(.middle)
         }
         .font(.callout.monospaced())
         .padding(.horizontal, 8)
@@ -121,7 +121,7 @@ struct PasswordSheet: View {
             Text("""
             It's kept in your Keychain. Your keys are still tried first. SSHine sends the password only when ssh asks for exactly this \
             login, and only once per connection, so a wrong one won't get you banned. Jump hosts never get it.
-            """).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            """).foregroundStyle(.quiet).fixedSize(horizontal: false, vertical: true)
             if let problem { SheetProblem(problem) }
             HStack {
                 Spacer()
@@ -149,7 +149,7 @@ struct ConnectAsSheet: View {
         VStack(alignment: .leading, spacing: Space.m) {
             Text("Connect to \(server.displayName) as").font(.headline)
             TextField("Username", text: $user, prompt: Text(server.resolved?.user ?? "")).onSubmit(connect)
-            Text("For this connection only. The username for every connection is in the inspector.").foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            Text("For this connection only. The username for every connection is in the inspector.").foregroundStyle(.quiet).fixedSize(horizontal: false, vertical: true)
             HStack {
                 Spacer()
                 Button("Cancel", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)

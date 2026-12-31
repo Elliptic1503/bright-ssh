@@ -151,12 +151,12 @@ private struct PaneHeader: View {
     var body: some View {
         let deck = model.deck, role = deck.broadcast.isOn ? deck.broadcastRole(of: pane) : nil
         HStack(spacing: 6) {
-            Text(pane.name).fontWeight(.semibold).foregroundStyle(isFocused ? .primary : .secondary).lineLimit(1).truncationMode(.middle).layoutPriority(1)
-            Text(pane.user).foregroundStyle(.secondary).lineLimit(1)
+            Text(pane.name).fontWeight(.semibold).foregroundStyle(isFocused ? Color.primary : .quietText).lineLimit(1).truncationMode(.middle).layoutPriority(1)
+            Text(pane.user).foregroundStyle(.quiet).lineLimit(1)
             Spacer(minLength: 0)
-            if let role { BroadcastBadge(pane: pane, role: role).fixedSize() } else if let note { Text(note).foregroundStyle(.secondary).fixedSize() }
+            if let role { BroadcastBadge(pane: pane, role: role).fixedSize() } else if let note { Text(note).foregroundStyle(.quiet).fixedSize() }
             Button("Close Pane", systemImage: "xmark") { deck.requestClose(.pane(pane.id)) }
-                .labelStyle(.iconOnly).font(.caption.weight(.semibold)).buttonStyle(.plain).foregroundStyle(.secondary)
+                .labelStyle(.iconOnly).font(.caption.weight(.semibold)).buttonStyle(.plain).foregroundStyle(.quiet)
                 .frame(width: 16, height: Height.paneHeader).contentShape(.rect).help("Close this pane (⌘W)")
                 .opacity(isHovering ? 1 : 0)
         }

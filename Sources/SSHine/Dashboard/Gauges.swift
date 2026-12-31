@@ -163,7 +163,7 @@ struct CoreBars: View {
                 Spacer()
                 if let hovered, cores.indices.contains(hovered) { Text("Core \(hovered): \(cores[hovered].formatted(.percent.precision(.fractionLength(0))))") }
             }
-            .font(.callout).foregroundStyle(.secondary)
+            .font(.callout).foregroundStyle(.quiet)
             ZStack(alignment: .bottomLeading) {
                 CoreColumns(values: .init(values: cores.map { _ in 1 })).fill(.primary.opacity(0.08))
                 CoreColumns(values: .init(values: cores)).fill(.primary.opacity(0.7))

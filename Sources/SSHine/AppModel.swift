@@ -20,7 +20,9 @@ final class AppModel {
     enum Page: Hashable { case overview, server(Server.ID) }
     private(set) var page = Page.overview
     var showsHidden = false
-    var errorMessage: String?
+    /// Something that didn't work, for an alert.
+    struct Trouble { let title: String, text: String }
+    var trouble: Trouble?
     /// Set to ask for a group name. The server, if any, moves into the new group.
     var newGroupRequest: NewGroupRequest?
     /// True while the field for opening something is on screen.
@@ -107,7 +109,7 @@ final class AppModel {
             let helper = Bundle.main.bundleURL.appending(path: "Contents/Helpers/sshine-askpass").path
             askpass = try AskpassServer(socketPath: newSocketPath(), helper: helper)
         } catch {
-            errorMessage = "Saved passwords won't be used this time. \(error.localizedDescription)"
+            report("Saved passwords won't be used until you restart SSHine", error)
         }
         let stopped = Dictionary(state.loginStops.map { ($0.target, $0.problem) }) { $1 }
         let savedPasswords: ConnectionPool.Passwords = { [passwords] account in
@@ -497,8 +499,10 @@ final class AppModel {
 
     private func change(_ edit: (inout SavedState) -> Void) {
         edit(&state)
-        do { try store.save(state) } catch { errorMessage = "Your changes couldn't be saved: \(error.localizedDescription)" }
+        do { try store.save(state) } catch { report("SSHine couldn't save your changes", error) }
     }
+
+    func report(_ title: String, _ error: any Error) { trouble = Trouble(title: title, text: error.localizedDescription) }
 
     func setCheckInterval(_ interval: TimeInterval) {
         change { $0.checkInterval = interval }
@@ -594,7 +598,7 @@ final class AppModel {
             var server = server
             server.target = try SSHTarget(host: server.target.host, user: user, port: server.target.port)
             connect(to: server)
-        } catch { errorMessage = error.localizedDescription }
+        } catch { report("SSHine didn't connect", error) }
     }
 
     func compareKeys(ofServer id: Server.ID) { compareRequest = server(id) }
@@ -604,7 +608,7 @@ final class AppModel {
         do {
             try await hostKeyTool.removeKeys(of: server)
             loginChanged(for: server.target)
-        } catch { errorMessage = error.localizedDescription }
+        } catch { report("The stored keys weren't removed", error) }
         reload()
     }
 
@@ -685,7 +689,7 @@ final class AppModel {
         // This is how it was proved. With a full agent, ssh might otherwise be thrown out before it gets to this key.
         settings.identitiesOnly = true
         if usingKeychain { settings.useKeychain = true }
-        // It was put in this account, which may only have been typed in Quick Connect.
+        // It was put in this account, which may only have been typed to connect.
         settings.user = settings.user ?? server.target.user
         keep(settings, for: server)
     }
@@ -704,9 +708,9 @@ final class AppModel {
                 configRequest = ConfigRequest(server: server, settings: settings, ownName: nil, change: change)
                 return
             }
-        } catch { errorMessage = error.localizedDescription; return }
+        } catch { return report("The settings weren't saved", error) }
         Task {
-            do { try await saveSettings(settings, for: server, ownName: nil, change: nil) } catch { errorMessage = error.localizedDescription }
+            do { try await saveSettings(settings, for: server, ownName: nil, change: nil) } catch { report("The settings weren't saved", error) }
         }
     }
 
@@ -714,7 +718,7 @@ final class AppModel {
         do {
             // The Trash rather than gone, because it holds everything that was set up.
             try shared.undo(change) { try FileManager.default.trashItem(at: $0, resultingItemURL: nil) }
-        } catch { errorMessage = error.localizedDescription }
+        } catch { report("Not everything was undone", error) }
         reload()
     }
 
@@ -739,7 +743,7 @@ final class AppModel {
     }
 
     func removePassword(for account: PasswordAccount) {
-        do { try passwords.remove(account) } catch { errorMessage = error.localizedDescription }
+        do { try passwords.remove(account) } catch { report("The password is still in your Keychain", error) }
         passwordChanges += 1
     }
 

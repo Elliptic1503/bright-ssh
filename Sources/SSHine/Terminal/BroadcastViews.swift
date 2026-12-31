@@ -105,9 +105,9 @@ struct BroadcastBadge: View {
             Button { model.deck.setLeftOut(true, pane) } label: { Label("Receiving", systemImage: broadcastSymbol).foregroundStyle(Color.broadcast).fontWeight(.medium) }
                 .buttonStyle(.plain).help("Leave this terminal out (⌥⌘I)")
         case .leftOut:
-            Button { model.deck.setLeftOut(false, pane) } label: { Text("Left out").foregroundStyle(.secondary) }
+            Button { model.deck.setLeftOut(false, pane) } label: { Text("Left out").foregroundStyle(.quiet) }
                 .buttonStyle(.plain).help("Include this terminal (⌥⌘I)")
-        case .notLoggedIn: Text("Not logged in").foregroundStyle(.secondary)
+        case .notLoggedIn: Text("Not logged in").foregroundStyle(.quiet)
         }
     }
 }
@@ -119,16 +119,16 @@ struct SendSheet: View {
 
     var body: some View {
         let targets = model.deck.targets(of: request), others = model.deck.nonReceivers
-        VStack(alignment: .leading, spacing: 14) {
-            Text(title(targets.count)).font(.title2.bold()).fixedSize(horizontal: false, vertical: true)
+        VStack(alignment: .leading, spacing: Space.m) {
+            Text(title(targets.count)).font(.headline).accessibilityAddTraits(.isHeader).fixedSize(horizontal: false, vertical: true)
             ScrollView {
                 Text(request.text).font(.body.monospaced()).textSelection(.enabled)
-                    .frame(maxWidth: .infinity, alignment: .leading).padding(10)
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(Space.s)
             }
             .frame(maxHeight: 150).fixedSize(horizontal: false, vertical: true)
-            .background(.quaternary.opacity(0.5), in: .rect(cornerRadius: 8))
+            .background(.quaternary.opacity(0.5), in: .rect(cornerRadius: Radius.medium))
             if request.snippet == nil {
-                Text("Each line can run as a command as soon as it's pasted.").foregroundStyle(.secondary)
+                Text("Each line can run as a command as soon as it's pasted.").foregroundStyle(.quiet)
             }
             ScrollView {
                 VStack(alignment: .leading, spacing: 5) {
@@ -136,9 +136,9 @@ struct SendSheet: View {
                         HStack(spacing: 8) {
                             Image(systemName: broadcastSymbol).foregroundStyle(Color.broadcast)
                             Text(entry.pane.name).fontWeight(.medium)
-                            Text(entry.pane.address).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                            Text(entry.pane.address).foregroundStyle(.quiet).lineLimit(1).truncationMode(.middle)
                             Spacer(minLength: 0)
-                            if entry.count > 1 { Text(terminals(entry.count)).foregroundStyle(.secondary) }
+                            if entry.count > 1 { Text(terminals(entry.count)).foregroundStyle(.quiet) }
                         }
                     }
                 }
@@ -147,7 +147,7 @@ struct SendSheet: View {
             .frame(maxHeight: 200).fixedSize(horizontal: false, vertical: true)
             if !others.isEmpty {
                 Text("Not included: " + summary(of: others))
-                    .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    .foregroundStyle(.quiet).fixedSize(horizontal: false, vertical: true)
             }
             HStack {
                 Spacer()
@@ -158,7 +158,7 @@ struct SendSheet: View {
                     .keyboardShortcut(.return, modifiers: .command).disabled(targets.isEmpty).help("⌘↩")
             }
         }
-        .padding(20)
+        .padding(Space.l)
         .frame(width: 480)
     }
 

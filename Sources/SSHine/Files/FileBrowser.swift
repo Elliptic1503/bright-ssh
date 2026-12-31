@@ -31,6 +31,8 @@ final class FileBrowser: Identifiable {
     let name: String
     let serverID: Server.ID
     private(set) var phase = Phase.connecting
+    /// The list on screen, which takes the keyboard.
+    @ObservationIgnored weak var list: NSView?
     private(set) var folder: RemotePath?
     private(set) var isLoading = false
     /// Goes up with every change to what the list shows.

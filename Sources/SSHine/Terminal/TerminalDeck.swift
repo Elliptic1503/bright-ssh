@@ -286,6 +286,12 @@ final class TerminalDeck {
 
     /// Waits for SwiftUI to put the terminal in the window first.
     func focusTerminal() {
+        if let browser = tab?.browser {
+            // The list takes the keyboard itself once it's there, if nothing else has it.
+            let window = NSApp.windows.first(where: \.isMain)
+            window?.makeFirstResponder(browser.list?.window == nil ? nil : browser.list)
+            return
+        }
         Task { [weak self] in
             guard let self, let tab, let pane else { return }
             // A pane that's waiting takes no keys, and the one next to it mustn't get them instead.

@@ -15,7 +15,7 @@ struct CompareKeysSheet: View {
                 if let mark { mark.font(.title2).accessibilityHidden(true) } else { ProgressView().controlSize(.small) }
                 VStack(alignment: .leading, spacing: Space.s) {
                     Text(title).font(.headline).accessibilityAddTraits(.isHeader)
-                    if !text.isEmpty { Text(text).foregroundStyle(.secondary).textSelection(.enabled) }
+                    if !text.isEmpty { Text(text).foregroundStyle(.quiet).textSelection(.enabled) }
                 }
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(minWidth: 200, maxWidth: .infinity, alignment: .leading)
@@ -24,7 +24,7 @@ struct CompareKeysSheet: View {
                 VStack(alignment: .leading, spacing: Space.m) {
                     ForEach(rows, id: \.self) { row in
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(row.title).font(.callout).foregroundStyle(.secondary)
+                            Text(row.title).font(.callout).foregroundStyle(.quiet)
                             Text(row.key.fingerprint).font(.body.monospaced()).textSelection(.enabled)
                         }
                         .accessibilityElement(children: .combine)
@@ -56,10 +56,10 @@ struct CompareKeysSheet: View {
     private var mark: AnyView? {
         switch comparison {
         case nil: nil
-        case .success(.matches), .success(.certificateAuthority): AnyView(Image(systemName: "checkmark.seal.fill").foregroundStyle(.green))
+        case .success(.matches), .success(.certificateAuthority): AnyView(Image(systemName: "checkmark.seal.fill").foregroundStyle(Color.good))
         case .success(.changed), .success(.revoked): AnyView(MarkView(mark: .concern(.hostKeyChanged), size: 20))
         case .success(.differentType): AnyView(Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Color.warning))
-        case .success(.unknownServer): AnyView(Image(systemName: "info.circle").foregroundStyle(.secondary))
+        case .success(.unknownServer): AnyView(Image(systemName: "info.circle").foregroundStyle(.quiet))
         case .failure: AnyView(MarkView(mark: .concern(.offline), size: 20))
         }
     }

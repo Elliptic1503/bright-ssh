@@ -33,7 +33,7 @@ struct HistoryChart: View {
                 Text(title)
                 Spacer(minLength: Space.s)
                 Text((sample ?? samples.last).map { ($0 == sample ? $0.frame.date.formatted(date: .omitted, time: .standard) + "  " : "") + format($0.frame) } ?? "")
-                    .foregroundStyle(sample == nil ? .secondary : .primary).lineLimit(1).minimumScaleFactor(0.8)
+                    .foregroundStyle(sample == nil ? Color.quietText : .primary).lineLimit(1).minimumScaleFactor(0.8)
             }
             .font(.callout).monospacedDigit()
             GeometryReader { geometry in
@@ -67,7 +67,7 @@ struct HistoryChart: View {
                 Spacer(minLength: 0)
                 Text(lines.last?.name ?? "")
             }
-            .font(.caption).foregroundStyle(.secondary).padding(.vertical, 1)
+            .font(.caption).foregroundStyle(.quiet).padding(.vertical, 1)
         }
     }
 

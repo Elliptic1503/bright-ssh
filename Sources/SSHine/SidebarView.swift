@@ -34,7 +34,7 @@ struct SidebarView: View {
                         move(ids, to: section.kind, before: section.servers.indices.contains(index) ? section.servers[index].id : nil)
                     }
                     if section.servers.isEmpty {
-                        Text("Drag servers here").foregroundStyle(.secondary)
+                        Text("Drag servers here").foregroundStyle(.quiet)
                             .frame(maxWidth: .infinity, alignment: .leading).contentShape(.rect)
                             .dropDestination(for: String.self) { ids, _ in move(ids, to: section.kind) }
                     }
@@ -116,7 +116,7 @@ struct ServerRow: View {
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 6) {
                     Text(server.displayName)
-                    if let detail = model.details[server.id] { Text(detail).foregroundStyle(.secondary) }
+                    if let detail = model.details[server.id] { Text(detail).foregroundStyle(.quiet) }
                 }
                 Text(server.displayName).truncationMode(.middle)
             }
@@ -126,7 +126,7 @@ struct ServerRow: View {
                 Text(label(concern)).font(.callout).foregroundStyle(prominence == .increased ? AnyShapeStyle(.primary) : AnyShapeStyle(concern.kind.colour))
                     .fixedSize()
             } else if model.keyExchange(of: server)?.isPostQuantum == false {
-                Image(systemName: KeyExchange.classicalSymbol).font(.caption).foregroundStyle(.secondary).accessibilityLabel("Not post-quantum yet")
+                Image(systemName: KeyExchange.classicalSymbol).font(.caption).foregroundStyle(.quiet).accessibilityLabel("Not post-quantum yet")
             }
         }
         .help(help(status, concerns))

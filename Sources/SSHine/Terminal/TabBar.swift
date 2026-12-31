@@ -24,7 +24,7 @@ struct TabBar: View {
                 .onChange(of: deck.selected, initial: true) { if let id = deck.selected { scroller.scrollTo(id) } }
             }
             Button("Open", systemImage: "plus") { model.showOpener() }
-                .labelStyle(.iconOnly).buttonStyle(QuietButtonStyle()).foregroundStyle(.secondary).help("Open a server in another tab (⌘O)")
+                .labelStyle(.iconOnly).buttonStyle(QuietButtonStyle()).foregroundStyle(.quiet).help("Open a server in another tab (⌘O)")
         }
         .padding(.horizontal, 6)
         .frame(height: Height.tabs)
@@ -46,7 +46,7 @@ private struct TabItem: View {
                 Text(deck.title(of: tab)).lineLimit(1).truncationMode(.middle)
             }
             .font(.callout)
-            .foregroundStyle(isSelected ? .primary : .secondary)
+            .foregroundStyle(isSelected ? Color.primary : .quietText)
             .padding(.horizontal, 22)
             .frame(maxWidth: .infinity).frame(height: Height.tab)
             .background(isSelected ? AnyShapeStyle(.quaternary) : AnyShapeStyle(.quaternary.opacity(isHovering ? 0.5 : 0)), in: .rect(cornerRadius: Radius.small + 1))
@@ -55,7 +55,7 @@ private struct TabItem: View {
         .buttonStyle(.plain)
         .overlay(alignment: .leading) {
             Button("Close Tab", systemImage: "xmark") { deck.requestClose(.tab(tab.id)) }
-                .labelStyle(.iconOnly).font(.caption.weight(.semibold)).buttonStyle(.plain).foregroundStyle(.secondary)
+                .labelStyle(.iconOnly).font(.caption.weight(.semibold)).buttonStyle(.plain).foregroundStyle(.quiet)
                 .frame(width: 22, height: Height.tab).contentShape(.rect).help("Close this tab (⇧⌘W)")
                 .opacity(isHovering ? 1 : 0)
         }

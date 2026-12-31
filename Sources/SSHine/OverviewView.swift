@@ -75,7 +75,7 @@ struct OverviewView: View {
         return HStack(alignment: .firstTextBaseline) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(title(affected)).font(.title2.weight(.semibold)).accessibilityAddTraits(.isHeader)
-                Text(summary(affected)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Text(summary(affected)).foregroundStyle(.quiet).fixedSize(horizontal: false, vertical: true)
             }
             .frame(minWidth: 200, alignment: .leading)
             Spacer(minLength: Space.m)
@@ -164,7 +164,7 @@ struct OverviewView: View {
                     }
                 }
             }
-            .font(.callout).foregroundStyle(.secondary)
+            .font(.callout).foregroundStyle(.quiet)
             .frame(minWidth: 200, maxWidth: .infinity, alignment: .leading)
             .padding(.vertical, Space.l)
         }
@@ -179,7 +179,7 @@ private struct FrequentRow: View {
         HStack(spacing: Space.s) {
             MarkView(mark: model.mark(of: server))
             Text(server.displayName).fontWeight(.medium).lineLimit(1).truncationMode(.middle).layoutPriority(1)
-            Text(detail).foregroundStyle(.secondary).lineLimit(1)
+            Text(detail).foregroundStyle(.quiet).lineLimit(1)
             Spacer(minLength: 0)
         }
         .accessibilityElement(children: .combine)
@@ -210,11 +210,11 @@ struct ConcernRow: View {
             VStack(alignment: .leading, spacing: 1) {
                 if let name, isNarrow { title(name) }
                 Text(isOver ? "Not any more" : concern.kind.title + (isNarrow && since != nil ? ", \(When.since(since!))" : ""))
-                Text(concern.reason).font(.callout).foregroundStyle(.secondary).lineLimit(3).fixedSize(horizontal: false, vertical: true)
+                Text(concern.reason).font(.callout).foregroundStyle(.quiet).lineLimit(3).fixedSize(horizontal: false, vertical: true)
             }
             .frame(minWidth: 120, maxWidth: .infinity, alignment: .leading)
             .opacity(isOver ? 0.6 : 1)
-            if let since, !isNarrow { Text(When.since(since)).font(.callout).foregroundStyle(.secondary).monospacedDigit().fixedSize() }
+            if let since, !isNarrow { Text(When.since(since)).font(.callout).foregroundStyle(.quiet).monospacedDigit().fixedSize() }
             if let server { ConcernButton(concern: concern, server: server).disabled(isOver) }
         }
         .padding(.vertical, Space.s)
@@ -227,10 +227,17 @@ struct ConcernRow: View {
 /// The likely way on, with the others in its menu.
 struct ConcernButton: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.backgroundProminence) private var prominence
+    @Environment(\.colorScheme) private var colorScheme
     let concern: Concern
     let server: Server
 
     var body: some View {
+        // Dark text wouldn't be readable on the accent colour of a selected row.
+        button.environment(\.colorScheme, prominence == .increased ? .dark : colorScheme)
+    }
+
+    @ViewBuilder private var button: some View {
         let problem = model.login(of: server)?.problem
         switch concern.kind {
         case .offline: Button("Check Again") { resolve() }.disabled(!model.canCheck(server) || model.isChecking(server))
@@ -306,7 +313,7 @@ struct ServerPage: View {
                 VStack(alignment: .leading, spacing: Space.xs) {
                     Text(server.displayName).font(.title2.weight(.semibold)).textSelection(.enabled).accessibilityAddTraits(.isHeader)
                     if let resolved = server.resolved {
-                        Text(verbatim: "\(resolved.user)@\(resolved.endpoint)").font(.body.monospaced()).foregroundStyle(.secondary).textSelection(.enabled)
+                        Text(verbatim: "\(resolved.user)@\(resolved.endpoint)").font(.body.monospaced()).foregroundStyle(.quiet).textSelection(.enabled)
                     }
                 }
                 if concerns.isEmpty {

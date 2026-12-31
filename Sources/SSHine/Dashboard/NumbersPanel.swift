@@ -13,10 +13,10 @@ struct NumbersPanel: View {
         VStack(spacing: 0) {
             HStack(spacing: 6) {
                 Text(pane.name).fontWeight(.semibold).lineLimit(1).truncationMode(.middle).layoutPriority(1)
-                Text("Live numbers").foregroundStyle(.secondary).lineLimit(1)
+                Text("Live numbers").foregroundStyle(.quiet).lineLimit(1)
                 Spacer(minLength: 0)
                 Button("Hide Live Numbers", systemImage: "xmark") { model.deck.toggleNumbers() }
-                    .labelStyle(.iconOnly).font(.caption.weight(.semibold)).buttonStyle(.plain).foregroundStyle(.secondary)
+                    .labelStyle(.iconOnly).font(.caption.weight(.semibold)).buttonStyle(.plain).foregroundStyle(.quiet)
                     .frame(width: 16, height: Height.paneHeader).contentShape(.rect).help("Hide live numbers (⌘B)")
                     .opacity(isHovering ? 1 : 0)
             }
@@ -47,7 +47,7 @@ private struct NumbersMessage<Actions: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Space.s) {
             Text(title).font(.headline)
-            if !text.isEmpty { Text(text).foregroundStyle(.secondary).textSelection(.enabled) }
+            if !text.isEmpty { Text(text).foregroundStyle(.quiet).textSelection(.enabled) }
             actions
         }
         .fixedSize(horizontal: false, vertical: true)
@@ -106,7 +106,7 @@ private struct LiveNumbers: View {
             Label { Text("These numbers are from \(date.formatted(date: .omitted, time: .standard))").fontWeight(.medium) } icon: {
                 Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Color.warning)
             }
-            Text(problem.explanation + " SSHine keeps trying.").foregroundStyle(.secondary)
+            Text(problem.explanation + " SSHine keeps trying.").foregroundStyle(.quiet)
             Button("Try Now") { stats.retry() }.padding(.top, Space.xs)
         }
         .fixedSize(horizontal: false, vertical: true)
@@ -121,13 +121,13 @@ private struct LiveNumbers: View {
                 SunGauge(value: frame.cpu).frame(maxWidth: 150)
                 HStack(spacing: Space.xs) {
                     if frame.cpu >= SunGauge.limit { Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Color.warning).accessibilityLabel("Flat out") }
-                    Text(Self.busy(frame)).foregroundStyle(.secondary)
+                    Text(Self.busy(frame)).foregroundStyle(.quiet)
                 }
             }
             .frame(maxWidth: .infinity)
             VStack(spacing: 6) {
                 WaterGauge(level: frame.memory.fraction, amount: Self.size(frame.memory.used)).frame(maxWidth: 150)
-                Text("of \(Self.size(frame.memory.total)) in use").foregroundStyle(.secondary)
+                Text("of \(Self.size(frame.memory.total)) in use").foregroundStyle(.quiet)
             }
             .frame(maxWidth: .infinity)
         }
@@ -184,7 +184,7 @@ private struct LiveNumbers: View {
                 row("Kernel", system.kernel.hasSuffix(system.machine) ? system.kernel : "\(system.kernel) \(system.machine)")
                 if case .needed(let reason) = system.reboot {
                     GridRow {
-                        Text("Reboot").foregroundStyle(.secondary)
+                        Text("Reboot").foregroundStyle(.quiet)
                         HStack(spacing: Space.xs) { MarkView(mark: .concern(.rebootNeeded)); Text("Needed") }.help(reason)
                     }
                     .accessibilityElement(children: .combine)
@@ -196,7 +196,7 @@ private struct LiveNumbers: View {
 
     private func row(_ title: String, _ value: String) -> some View {
         GridRow {
-            Text(title).foregroundStyle(.secondary)
+            Text(title).foregroundStyle(.quiet)
             Text(value).textSelection(.enabled).lineLimit(2)
         }
         .accessibilityElement(children: .combine)
@@ -240,7 +240,7 @@ private struct DiskRow: View {
         HStack(spacing: Space.s) {
             Text(disk.mount).font(.callout.monospaced()).lineLimit(1).truncationMode(.middle).frame(minWidth: 40, idealWidth: 80, maxWidth: .infinity, alignment: .leading)
             if disk.isNearlyFull { left }
-            if showsAmount { Text(Amount(disk.space).text).foregroundStyle(.secondary).fixedSize() }
+            if showsAmount { Text(Amount(disk.space).text).foregroundStyle(.quiet).fixedSize() }
         }
     }
 
