@@ -35,7 +35,7 @@ final class FileTableController: NSObject, NSTableViewDataSource, NSTableViewDel
         self.browser = browser
         super.init()
         for (order, title, width, minimum) in [
-            (FileBrowser.Order.name, "Name", 300.0, 140.0), (.size, "Size", 80, 60), (.date, "Modified", 150, 90),
+            (FileBrowser.Order.name, "Name", 300.0, 140.0), (.size, "Size", 80, 60), (.date, "Modified", 150, 130),
             (.permissions, "Permissions", 95, 80), (.owner, "Owner", 120, 60),
         ] {
             let column = NSTableColumn(identifier: .init(order.rawValue))
