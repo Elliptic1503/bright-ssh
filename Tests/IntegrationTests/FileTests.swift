@@ -312,6 +312,20 @@ private func fake(_ replies: [SFTPPacket?], version: Data? = nil) throws -> SFTP
         await #expect(throws: SFTPError.malformed) { try await odd.list(.root) }
     }
 
+    /// Stopping a program that hasn't been launched yet ends the whole app, so an early answer has to wait.
+    @Test(.timeLimit(.minutes(1))) func anAnswerBeforeTheLaunchDoesntEndTheApp() async throws {
+        let output = Pipe()
+        try output.fileHandleForWriting.write(contentsOf: Data("Welcome to example.org!\n".utf8))
+        let (end, ended) = AsyncStream<Void>.makeStream()
+        // By itself, cat would wait for input for ever.
+        let process = try PipedProcess("/bin/cat", [], environment: nil, output: output) { data in
+            if data.isEmpty { ended.finish() }
+            return false
+        }
+        for await _ in end {}
+        withExtendedLifetime(process) {}
+    }
+
     @Test func textInsteadOfSFTP() async throws {
         for text in ["Welcome to example.org!\n", "Hi\n\n\n\n\n"] {
             let session = try SFTPSession("/bin/sh", ["-c", "printf '%s' \"$1\"; cat", "sh", text], environment: nil)
