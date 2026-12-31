@@ -23,7 +23,8 @@ import Testing
 
     @Test func aLostConnectionIsntAFailedLogin() {
         #expect(LoginProblem.lost.explanation == "The connection was lost." && !LoginProblem.lost.needsUser)
-        #expect(LoginProblem.failed("No route to host").explanation == "Couldn't log in: No route to host")
+        #expect(LoginProblem.failed("No route to host").explanation == "Couldn't log in: No route to host.")
+        #expect(LoginProblem.failed("Connection timed out.").explanation == "Couldn't log in: Connection timed out.")
     }
 
     @Test func tellsAJumpHostFromTheServerBehindIt() {
