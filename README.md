@@ -42,7 +42,7 @@ The first time it runs, macOS asks if SSHine may find devices on your local netw
 
 | Broadcast to three servers | The file browser |
 |---|---|
-| ![Three terminals with coloured edges, and a bar that names the servers that receive what is typed](docs/broadcast.png) | ![The files of a server, with sizes, dates and permissions](docs/files.png) |
+| ![Three terminals with coloured headers, and a bar that names the servers that receive what is typed](docs/broadcast.png) | ![The files of a server, with sizes, dates and permissions](docs/files.png) |
 
 ### Shortcuts
 
