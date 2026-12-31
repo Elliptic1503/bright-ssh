@@ -83,10 +83,16 @@ private struct LiveNumbers: View {
             VStack(alignment: .leading, spacing: Space.l) {
                 if case .waiting(let problem, _) = stats.phase { stopped(problem, frame.date) }
                 if isWide {
-                    HStack(alignment: .top, spacing: Space.l) {
-                        VStack(alignment: .leading, spacing: Space.l) { gauges(frame); details(frame) }.frame(width: 232)
-                        disks(frame.disks).frame(maxWidth: .infinity, alignment: .topLeading)
-                        history(frame).frame(maxWidth: .infinity)
+                    ViewThatFits(in: .horizontal) {
+                        HStack(alignment: .top, spacing: Space.l) {
+                            VStack(alignment: .leading, spacing: Space.l) { gauges(frame); details(frame) }.frame(width: 232)
+                            column { disks(frame.disks) }
+                            column { history(frame) }
+                        }
+                        HStack(alignment: .top, spacing: Space.l) {
+                            VStack(alignment: .leading, spacing: Space.l) { gauges(frame); details(frame) }.frame(width: 200)
+                            column { disks(frame.disks); history(frame) }
+                        }
                     }
                 } else {
                     gauges(frame)
@@ -99,6 +105,10 @@ private struct LiveNumbers: View {
         }
         .monospacedDigit()
         .opacity(stats.phase == .live ? 1 : 0.8)
+    }
+
+    private func column(@ViewBuilder _ content: () -> some View) -> some View {
+        VStack(alignment: .leading, spacing: Space.l, content: content).frame(minWidth: 170, idealWidth: 180, maxWidth: .infinity, alignment: .topLeading)
     }
 
     private func stopped(_ problem: LoginProblem, _ date: Date) -> some View {

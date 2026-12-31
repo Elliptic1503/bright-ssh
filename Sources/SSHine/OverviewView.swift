@@ -88,8 +88,8 @@ struct OverviewView: View {
     private func title(_ affected: Int) -> String {
         let count = model.visibleServers.count
         if !model.hasLoaded { return "Reading your ssh config…" }
-        if affected > 0 { return affected == 1 ? "1 server needs attention" : "\(affected) servers need attention" }
         if isMacOffline { return "This Mac is offline" }
+        if affected > 0 { return affected == 1 ? "1 server needs attention" : "\(affected) servers need attention" }
         if model.state.checkInterval == 0 { return "Online checks are off" }
         if lastCheck == nil { return count == 1 ? "Checking 1 server…" : "Checking \(count) servers…" }
         return count == 1 ? "Your server is fine" : unknown.isEmpty ? "All \(count) servers are fine" : "Nothing needs attention"
@@ -107,7 +107,7 @@ struct OverviewView: View {
             let names = unknown.count <= 3 ? unknown.map(\.displayName).inWords : "\(unknown.count)"
             parts.append("\(names) \(unknown.count == 1 ? "is" : "are") unknown")
         }
-        return (parts.isEmpty ? "" : parts.joined(separator: " and ") + ".") + When.sentence(lastCheck)
+        return ((parts.isEmpty ? "" : parts.joined(separator: " and ") + ".") + When.sentence(lastCheck)).trimmingCharacters(in: .whitespaces)
     }
 
     private var reports: [CheckReport] { model.visibleServers.compactMap { $0.resolved.flatMap { model.reports[$0.endpoint] } } }
@@ -119,7 +119,9 @@ struct OverviewView: View {
 
     @ViewBuilder private var frequent: some View {
         let recent = model.state.recent, pinned = model.state.pinned, visits = Dictionary(uniqueKeysWithValues: recent.map { ($0.server, $0.date) })
-        let servers = (pinned + recent.map(\.server)).removingRepeats().compactMap { model.server($0) }.filter { !model.state.hidden.contains($0.id) }.prefix(max(8, pinned.count))
+        let used = (pinned + recent.map(\.server)).removingRepeats().compactMap { model.server($0) }.filter { !model.state.hidden.contains($0.id) }.prefix(max(8, pinned.count))
+        // Nothing has been used yet, so these are as good as any.
+        let servers = used.isEmpty ? model.visibleServers.prefix(8) : used
         let waiting = model.deck.waitingCount
         if waiting > 0 {
             HStack {
@@ -131,7 +133,7 @@ struct OverviewView: View {
         }
         if !servers.isEmpty {
             VStack(alignment: .leading, spacing: Space.xs) {
-                Text(pinned.isEmpty ? "Recent" : recent.isEmpty ? "Pinned" : "Pinned and recent").font(.headline).padding(.bottom, Space.xs).accessibilityAddTraits(.isHeader)
+                Text(used.isEmpty ? "Servers" : pinned.isEmpty ? "Recent" : recent.isEmpty ? "Pinned" : "Pinned and recent").font(.headline).padding(.bottom, Space.xs).accessibilityAddTraits(.isHeader)
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: Space.l, alignment: .leading), count: width < 620 ? 1 : 2), alignment: .leading, spacing: 2) {
                     ForEach(servers) { server in
                         Button { model.open(server) } label: { FrequentRow(server: server, visit: visits[server.id]) }
@@ -292,9 +294,9 @@ private struct NoServers: View {
 
     var body: some View {
         ContentUnavailableView {
-            Label("No servers yet", systemImage: "sun.max")
+            Label("No servers yet", systemImage: "sun.max").foregroundStyle(.primary, .quiet)
         } description: {
-            Text("SSHine lists the servers in your ssh config and known_hosts. Neither has any, so start with an address.")
+            Text("SSHine lists the servers in your ssh config and known_hosts. Neither has any, so start with an address.").foregroundStyle(.quiet)
         } actions: {
             Button("Connect to a Server…") { model.showOpener() }.buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
         }

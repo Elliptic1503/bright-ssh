@@ -77,7 +77,7 @@ struct MainView: View {
 
     @ViewBuilder private var inspector: some View {
         if let server = model.current { Inspector(server: server).id(server.id) } else {
-            ContentUnavailableView("No server selected", systemImage: "sidebar.right")
+            Text("Select a server to see its settings.").foregroundStyle(.quiet).padding(Space.l).frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
 

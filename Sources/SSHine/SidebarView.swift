@@ -70,7 +70,7 @@ struct SidebarView: View {
     // MARK: Groups
 
     @ViewBuilder private func header(_ section: ServerSection) -> some View {
-        let title = Text(section.title).frame(maxWidth: .infinity, alignment: .leading).contentShape(.rect)
+        let title = Text(section.title).foregroundStyle(.quiet).frame(maxWidth: .infinity, alignment: .leading).contentShape(.rect)
             .background(dropTarget == section.kind ? AnyShapeStyle(.tint.opacity(0.25)) : AnyShapeStyle(.clear), in: .rect(cornerRadius: Radius.small))
         switch section.kind {
         case .group(let id):
@@ -110,20 +110,22 @@ struct ServerRow: View {
 
     var body: some View {
         let concerns = model.concerns(of: server), mark = model.mark(of: server, concerns), status = model.status(of: server)
+        // The colours are too faint on the grey of a selected row.
+        let isPlain = prominence == .increased || model.current?.id == server.id
         HStack(spacing: 6) {
             MarkView(mark: mark)
             // A long name needs all the room there is.
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 6) {
                     Text(server.displayName)
-                    if let detail = model.details[server.id] { Text(detail).foregroundStyle(.quiet) }
+                    if let detail = model.details[server.id] { Text(detail).foregroundStyle(isPlain ? AnyShapeStyle(.primary.opacity(0.85)) : AnyShapeStyle(.quiet)) }
                 }
                 Text(server.displayName).truncationMode(.middle)
             }
             .lineLimit(1)
             Spacer(minLength: 0)
             if let concern = concerns.first {
-                Text(label(concern)).font(.callout).foregroundStyle(prominence == .increased ? AnyShapeStyle(.primary) : AnyShapeStyle(concern.kind.colour))
+                Text(label(concern)).font(.callout).foregroundStyle(isPlain ? AnyShapeStyle(.primary) : AnyShapeStyle(concern.kind.colour))
                     .fixedSize()
             } else if model.keyExchange(of: server)?.isPostQuantum == false {
                 Image(systemName: KeyExchange.classicalSymbol).font(.caption).foregroundStyle(.quiet).accessibilityLabel("Not post-quantum yet")
