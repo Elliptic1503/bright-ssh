@@ -10,8 +10,9 @@ final class PipedProcess: Sendable {
     private let writing = DispatchQueue(label: "piped-process")
 
     /// `received` gets the output piece by piece, and an empty piece at the end. Returning false stops the process.
-    init(_ executable: String, _ arguments: [String], environment: [String: String]?, received: @escaping @Sendable (Data) -> Bool) throws {
-        let input = Pipe(), output = Pipe(), errorPipe = Pipe()
+    init(_ executable: String, _ arguments: [String], environment: [String: String]?, output: Pipe = Pipe(),
+         received: @escaping @Sendable (Data) -> Bool) throws {
+        let input = Pipe(), errorPipe = Pipe()
         process.executableURL = URL(fileURLWithPath: executable)
         process.arguments = arguments
         if let environment { process.environment = environment }
@@ -23,6 +24,10 @@ final class PipedProcess: Sendable {
         for pipe in [input, output, errorPipe] {
             for handle in [pipe.fileHandleForReading, pipe.fileHandleForWriting] { _ = fcntl(handle.fileDescriptor, F_SETFD, FD_CLOEXEC) }
         }
+        self.input = input.fileHandleForWriting
+        try process.run()
+        // Only now: an answer may stop the process, and stopping one that hasn't been launched ends the whole app.
+        // Until someone reads it, the pipe keeps what arrives.
         output.fileHandleForReading.readabilityHandler = { [process] handle in
             let data = handle.availableData
             if data.isEmpty { handle.readabilityHandler = nil }
@@ -32,8 +37,6 @@ final class PipedProcess: Sendable {
             let data = handle.availableData
             if data.isEmpty { handle.readabilityHandler = nil } else if errors.value.count < 65536 { errors.value += data }
         }
-        self.input = input.fileHandleForWriting
-        try process.run()
     }
 
     func send(_ data: Data) { writing.async { [input] in try? input.write(contentsOf: data) } }
