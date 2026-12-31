@@ -4,11 +4,14 @@ import Foundation
 public struct KeyFile: Hashable, Identifiable, Sendable {
     /// Of the private half.
     public let path: String
-    public let type: String
+    /// As ssh writes it, such as "ssh-ed25519".
+    public let algorithm: String
     public let fingerprint: String
 
     public var id: String { path }
     public var name: String { (path as NSString).lastPathComponent }
+    /// For people.
+    public var type: String { HostKeyFingerprint.displayName(forKeyType: algorithm) }
 }
 
 /// A program for a terminal, so that whatever it asks is answered there and the app never has to keep it.
@@ -44,7 +47,7 @@ public struct KeySetup: Sendable {
         guard FileManager.default.fileExists(atPath: path), let data = try? SafeFile.read(path + ".pub"), data.count < 65536 else { return nil }
         let parts = String(decoding: data, as: UTF8.self).split(whereSeparator: \.isWhitespace).map(String.init)
         guard parts.count >= 2, let fingerprint = HostKeyFingerprint.sha256(base64Key: parts[1]) else { return nil }
-        return KeyFile(path: path, type: HostKeyFingerprint.displayName(forKeyType: parts[0]), fingerprint: fingerprint)
+        return KeyFile(path: path, algorithm: parts[0], fingerprint: fingerprint)
     }
 
     /// ssh-copy-id puts the name inside a line of shell, so it can't be just anything.
@@ -56,10 +59,10 @@ public struct KeySetup: Sendable {
     /// Files that mean something else in this folder.
     private static let reserved: Set<String> = ["config", "known_hosts", "known_hosts2", "authorized_keys", "authorized_keys2", "environment", "rc", "sshine.conf"]
 
-    /// ssh tries id_ed25519 by itself, so that's the best name if it's still free.
-    public func suggestedName(for server: String) -> String {
+    /// The name ssh tries by itself, if it's still free.
+    public func suggestedName(for server: String, type: KeyType) -> String {
         let plain = String(server.lowercased().map { $0.isASCII && ($0.isLetter || $0.isNumber) ? $0 : "_" }.prefix(40))
-        let names = ["id_ed25519", "id_ed25519_" + plain] + (2..<100).map { "id_ed25519_\(plain)_\($0)" }
+        let first = type.fileName, names = [first, "\(first)_\(plain)"] + (2..<100).map { "\(first)_\(plain)_\($0)" }
         return names.first { (try? check(newName: $0)) != nil } ?? names[1]
     }
 
@@ -81,13 +84,13 @@ public struct KeySetup: Sendable {
     // MARK: Commands
 
     /// Asks for a passphrase in the terminal if one is wanted.
-    public func creation(named name: String, asksForPassphrase: Bool) throws -> TerminalCommand {
+    public func creation(named name: String, type: KeyType, asksForPassphrase: Bool) throws -> TerminalCommand {
         try check(newName: name)
         if !FileManager.default.fileExists(atPath: paths.folder) {
             try FileManager.default.createDirectory(atPath: paths.folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         }
         // Without a comment ssh-keygen would add this Mac's name and username, and every server would get to see them.
-        return TerminalCommand(executable: SSHPaths.sshKeygen, arguments: ["-t", "ed25519", "-C", name, "-f", name] + (asksForPassphrase ? [] : ["-N", ""]),
+        return TerminalCommand(executable: SSHPaths.sshKeygen, arguments: type.arguments + ["-C", name, "-f", name] + (asksForPassphrase ? [] : ["-N", ""]),
                                folder: paths.folder, environment: [:])
     }
 

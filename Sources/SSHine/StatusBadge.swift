@@ -43,6 +43,39 @@ extension ServerStatus {
     }
 }
 
+extension KeyExchange {
+    /// Marks servers that a quantum computer could one day listen in on.
+    static let classicalSymbol = "lock.trianglebadge.exclamationmark"
+}
+
+/// How the last login agreed on its secret, and what that means.
+struct KeyExchangeLabel: View {
+    let exchange: KeyExchange
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            switch exchange.isPostQuantum {
+            case true?: Image(systemName: "checkmark.circle").foregroundStyle(.secondary)
+            case false?: Image(systemName: KeyExchange.classicalSymbol).foregroundStyle(.orange)
+            case nil: EmptyView()
+            }
+            Text(text).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private var text: String {
+        switch exchange.isPostQuantum {
+        case true?: "Post-quantum, with \(exchange.name)"
+        case false?: """
+            Not post-quantum yet, with \(exchange.name). A quantum computer may one day read what someone records today. \
+            OpenSSH 9.0 or later on the server usually fixes this.
+            """
+        case nil: exchange.name
+        }
+    }
+}
+
 struct StatusBadge: View {
     let status: ServerStatus
     var size: CGFloat = 13

@@ -74,10 +74,31 @@ public struct HostKeyTool: Sendable {
     }
 
     /// Asks a server for its current key without logging in or changing known_hosts.
-    ///
-    /// ssh records the key in an empty temporary file. It sends no key or password, and
-    /// because ssh makes the connection, jump hosts and Match rules still apply.
     public func currentKey(of server: Server) async throws -> ServerKey {
+        let algorithms = await keyAlgorithms(preferring: server.keys.filter { $0.marker == nil }.map(\.keyType))
+        let (offered, result) = try await visit(server, ["-o", "HostKeyAlgorithms=\(algorithms)"])
+        if let offered { return offered }
+        let lines = result.errors.split(whereSeparator: \.isNewline)
+        throw ResolveError(message: result.timedOut ? "The server didn't answer in time."
+            : NothingInCommon.explanation(in: lines) ?? lines.last.map(String.init) ?? "The server didn't send a host key.")
+    }
+
+    /// Asks a server which keys it would take for a login, and works out which one to make for it.
+    /// `asksServer` is false if it's better left alone.
+    public func keyChoice(for server: Server, asksServer: Bool = true) async -> KeyChoice {
+        async let known = ToolRunner.run(SSHPaths.ssh, ["-Q", "key"])
+        // Someone in between could shorten the list, but all they'd get is a key of another kind.
+        let visit = asksServer ? try? await visit(server, ["-v"]) : nil
+        let types = (try? await known)?.output.split(whereSeparator: \.isNewline) ?? []
+        return KeyChoice(accepted: visit.flatMap { $0.offered == nil ? nil : KeyChoice.accepted(log: $0.result.errors) },
+                         macMakesPostQuantum: types.contains(Substring(KeyType.postQuantum.name)))
+    }
+
+    /// Connects without logging in.
+    ///
+    /// ssh records the server's key in an empty temporary file. It sends no key or password, and
+    /// because ssh makes the connection, jump hosts and Match rules still apply.
+    private func visit(_ server: Server, _ options: [String]) async throws -> (offered: ServerKey?, result: ToolResult) {
         let folder = FileManager.default.temporaryDirectory.appending(path: "sshine-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
         defer { try? FileManager.default.removeItem(at: folder) }
@@ -86,22 +107,17 @@ public struct HostKeyTool: Sendable {
         // Only the config: the known_hosts file is replaced below.
         let base = server.resolved?.indirectRoute != nil ? Array(try paths.unattendedArguments(writingConfigTo: folder.appending(path: "config").path).prefix(2))
             : paths.isOverride ? Array(paths.arguments.prefix(2)) : []
-        let algorithms = await keyAlgorithms(preferring: server.keys.filter { $0.marker == nil }.map(\.keyType))
-        let result = try await ToolRunner.run(SSHPaths.ssh, base + [
+        let result = try await ToolRunner.run(SSHPaths.ssh, base + options + [
             "-T", "-o", "UserKnownHostsFile=\"\(file)\"", "-o", "GlobalKnownHostsFile=/dev/null",
             "-o", "KnownHostsCommand=none", "-o", "StrictHostKeyChecking=accept-new", "-o", "HashKnownHosts=no",
-            "-o", "UpdateHostKeys=no", "-o", "VerifyHostKeyDNS=no", "-o", "HostKeyAlgorithms=\(algorithms)",
+            "-o", "UpdateHostKeys=no", "-o", "VerifyHostKeyDNS=no",
             "-o", "PreferredAuthentications=none", "-o", "PubkeyAuthentication=no", "-o", "BatchMode=yes",
             "-o", "ControlMaster=no", "-o", "ControlPath=none", "-o", "ClearAllForwardings=yes",
             "-o", "PermitLocalCommand=no", "-o", "RemoteCommand=none", "-o", "ConnectTimeout=10",
         ] + server.target.arguments + ["exit"], environment: environment, timeout: 25)
 
         let offered = FileManager.default.contents(atPath: file).map { String(decoding: $0, as: UTF8.self) } ?? ""
-        if let entry = KnownHostsParser.parse(offered, file: file).first {
-            return ServerKey(type: entry.keyType, key: entry.key)
-        }
-        let message = result.errors.split(whereSeparator: \.isNewline).last.map(String.init)
-        throw ResolveError(message: result.timedOut ? "The server didn't answer in time." : message ?? "The server didn't send a host key.")
+        return (KnownHostsParser.parse(offered, file: file).first.map { ServerKey(type: $0.keyType, key: $0.key) }, result)
     }
 
     /// Puts the types we already know first, so the answer can be compared like for like.

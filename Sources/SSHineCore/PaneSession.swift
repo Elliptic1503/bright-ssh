@@ -71,6 +71,8 @@ public enum PaneEnding: Hashable, Sendable {
         } else if lines.contains(where: { $0.hasPrefix("\(user)@\(host): Permission denied (") }) {
             // The full name matters: a jump host's refusal isn't about this server's username.
             self = .loginRefused(user: user)
+        } else if let explanation = NothingInCommon.explanation(in: lines) {
+            self = .failed(explanation)
         } else {
             self = .failed(message ?? lines.last { $0.contains("Permission denied") })
         }

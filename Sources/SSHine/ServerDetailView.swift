@@ -63,6 +63,12 @@ struct ServerDetailView: View {
                 if !names.isEmpty { row("Also known as", names.joined(separator: ", ")) }
                 if let set = server.settings.map(Self.summary), !set.isEmpty { row("Set here", set) }
                 row("Source", source)
+                if let exchange = model.keyExchange(of: server) {
+                    GridRow {
+                        Text("Key exchange").foregroundStyle(.secondary)
+                        KeyExchangeLabel(exchange: exchange)
+                    }
+                }
             }
         } else {
             Text(server.problem ?? "Reading the ssh settings…").foregroundStyle(.secondary)

@@ -16,8 +16,11 @@ Native SSH manager for Apple silicon Macs. Swift 6, SwiftUI, AppKit where SwiftU
 - Terminals subclass SwiftTerm's `TerminalView`, not `LocalProcessTerminalView`, because that one hides what's typed from us. Everything typed goes through `PaneTerminalView.deliver`, where broadcast copies it.
 - `Sources/SSHineCore/Files`: our own SFTP version 3 client, over `ssh -s host sftp`. Remote names are raw bytes (`RemoteName`), never strings, and show control characters as "�".
 - `Sources/Askpass`: the helper ssh runs to ask for a password. It decides nothing: `AskpassServer` in the app does.
+- `Sources/SSHineCore/Algorithms.swift`: which key to make for a server, whether a connection is post-quantum, and what to say if ssh and the server have nothing in common.
 - `Tests/IntegrationTests`: uses a throwaway sshd on localhost. In a child between `fork` and `exec`, make only plain system calls: even a `for` loop over an array can crash there.
 
+- Tests also run on macOS 26, whose ssh is older. Anything that needs a newer one asks `LocalSSHD.knowsPostQuantumKeys` or `describesConnections` first.
+- Don't wait for a `Process` with `waitUntilExit`. It now and then misses the end and hangs for ever.
 - Key setup may only run `ssh-copy-id` in the container tests. The sshd on localhost runs as you, so it would change your real `authorized_keys`.
 
 ## Drawing
@@ -33,6 +36,7 @@ Native SSH manager for Apple silicon Macs. Swift 6, SwiftUI, AppKit where SwiftU
 - Never read, change or connect with the real `~/.ssh` in development. ssh ignores `$HOME`, so pass `-F` and `UserKnownHostsFile`, and run the app with `--ssh-dir`. A config with a `ProxyJump` must set `UserKnownHostsFile` itself: ssh doesn't pass options on to the jump host's ssh.
 - Treat hostnames, settings and server output as untrusted. Build argument lists, never shell strings. Check names with `InputCheck`, and put `--` before the host.
 - Never accept or replace a host key automatically.
+- Never choose algorithms for a connection, and never turn old ones back on. ssh's own defaults follow the times, and a list of ours wouldn't.
 - Secrets never go in arguments, environment variables, temporary files or logs.
 - Never put real hostnames, addresses, usernames or signing identities in the repo. Use `example.org` and `192.0.2.0/24`. The screenshots in `docs/` come from `scripts/demo.sh --logins`.
 - The author stays private: no real name, email or Mac username in code, docs, commits, screenshots or builds. Commit as `Elliptic1503` with the GitHub noreply address. The copyright holder is "SSHine contributors".

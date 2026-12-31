@@ -149,6 +149,39 @@ import Testing
         }
     }
 
+    @Test(.enabled(if: LocalSSHD.describesConnections), .timeLimit(.minutes(1)), arguments: [("", true), ("KexAlgorithms curve25519-sha256", false)])
+    func saysIfAConnectionIsPostQuantum(settings: String, expected: Bool) async throws {
+        let other = try LocalSSHD(settings: settings)
+        try sshd.write("known_hosts", "[127.0.0.1]:\(other.port) \(other.hostKey)\n")
+        try sshd.write("config", "Host box\n  HostName 127.0.0.1\n  Port \(other.port)\n  IdentityFile \"\(other.folder)/user_key\"\n  IdentitiesOnly yes\n  IdentityAgent none\n")
+        let pool = try pool()
+        #expect(try await pool.run("echo in\n", on: box) == "in\n")
+        let (target, exchange) = try #require(await pool.keyExchanges.first { _ in true })
+        #expect(target == box && exchange.isPostQuantum == expected, "\(exchange)")
+        await pool.closeAll()
+    }
+
+    /// What a Mac with a newer ssh will see of servers that never get updates.
+    @Test func aServerThatIsTooOldIsNamedAsTheReason() async throws {
+        let old = try LocalSSHD(settings: "KexAlgorithms diffie-hellman-group14-sha256")
+        try sshd.write("known_hosts", "[127.0.0.1]:\(old.port) \(old.hostKey)\n")
+        try sshd.write("config", "Host box\n  HostName 127.0.0.1\n  Port \(old.port)\n  KexAlgorithms curve25519-sha256\n  IdentityFile none\n  IdentityAgent none\n")
+        let expected = "The server and this Mac's ssh have no key exchange method in common."
+        do { _ = try await pool().run("true\n", on: box); Issue.record("it can't have worked") } catch let problem as LoginProblem {
+            #expect(!problem.needsUser && problem.explanation.contains(expected), "\(problem)")
+        }
+        do { _ = try await HostKeyTool(paths: paths).currentKey(of: Server(typed: box)); Issue.record("it can't have worked") } catch let error as ResolveError {
+            #expect(error.message.hasPrefix(expected), "\(error)")
+        }
+        let folder = try SocketFolder.prepare(), socket = "\(folder)/\(getpid())-o\(UUID().uuidString.prefix(6))"
+        let pane = try PTYProcess(SSHPaths.ssh, PaneCommand.arguments(paths: paths, target: box, socket: socket))
+        let status = await pane.exitStatus()
+        guard case .failed(let reason?) = PaneEnding(status: status, loggedIn: false, lines: pane.output.components(separatedBy: "\r\n"), user: "alice", host: "box") else {
+            Issue.record("\(pane.describe)"); return
+        }
+        #expect(reason.hasPrefix(expected))
+    }
+
     /// macOS has no /proc, which makes this Mac a handy server that isn't Linux.
     @Test func otherSystemsAreToldApart() async throws {
         let pool = try pool()

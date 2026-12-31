@@ -154,6 +154,7 @@ final class TerminalPane: Identifiable, TerminalOwner {
         guard phase == .connecting else { return }
         phase = .connected
         if let endpoint { model.contacts.note(endpoint) }
+        Task { [model, target, socket] in if let exchange = await KeyExchange.of(socket) { model.note(exchange, for: target) } }
         if let usernameToKeep { model.keepUsername(usernameToKeep, forServer: serverID) }
         usernameToKeep = nil
         model.deck.didSettle(id, loggedIn: true)

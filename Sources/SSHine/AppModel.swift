@@ -9,6 +9,8 @@ final class AppModel {
     private(set) var hasLoaded = false
     private(set) var reports: [Endpoint: CheckReport] = [:]
     private(set) var logins: [SSHTarget: LoginReport] = [:]
+    /// From the last login to each server, whether a terminal or the app made it. The targets have no username.
+    private var keyExchanges: [SSHTarget: KeyExchange] = [:]
     /// One per server, however many dashboards and strips show it.
     private(set) var liveStats: [SSHTarget: LiveStats] = [:]
     /// False while nothing of the app can be seen, so that nothing needs to move.
@@ -105,6 +107,9 @@ final class AppModel {
         }
         Task { [weak self, updates = loginMonitor.updates] in
             for await logins in updates { self?.logins = logins }
+        }
+        Task { [weak self, updates = pool.keyExchanges] in
+            for await (target, exchange) in updates { self?.note(exchange, for: target) }
         }
         Task { [weak self, updates = pool.stopUpdates] in
             for await stops in updates {
@@ -286,6 +291,14 @@ final class AppModel {
         state.loginChecks.contains(server.id) && !state.hidden.contains(server.id) && logins[server.target]?.problem?.needsUser == true
     }
 
+    /// Nil until something has logged in.
+    func keyExchange(of server: Server) -> KeyExchange? { keyExchanges[server.target.withoutUser] }
+
+    func note(_ exchange: KeyExchange, for target: SSHTarget) {
+        // Most logins bring nothing new, and then no view needs to look again.
+        if keyExchanges[target.withoutUser] != exchange { keyExchanges[target.withoutUser] = exchange }
+    }
+
     func isChecking(_ server: Server) -> Bool { server.resolved.flatMap { reports[$0.endpoint] }?.isChecking ?? false }
 
     func canCheck(_ server: Server) -> Bool {
@@ -352,6 +365,12 @@ final class AppModel {
     }
 
     var keySetup: KeySetup { KeySetup(paths: options.paths) }
+
+    func keyChoice(for server: Server) async -> KeyChoice {
+        // Asking means logging in to a jump host, and one that has refused is left alone.
+        let isRefused = server.resolved?.indirectRoute != nil && state.loginStops.contains { $0.target == server.target }
+        return await hostKeyTool.keyChoice(for: server, asksServer: !isRefused)
+    }
 
     func checkLogin(_ target: SSHTarget) { Task { [loginMonitor] in await loginMonitor?.checkNow(target) } }
 
@@ -510,8 +529,9 @@ final class AppModel {
         }
         await reloadNow()
         if let ownName { selection = ownName }
-        // The shared connection may still use the old settings.
+        // The shared connection may still use the old settings, which may even lead to another machine.
         await pool.retire(server.target)
+        keyExchanges[server.target.withoutUser] = nil
         loginChanged(for: server.target, logsInAgain: true)
     }
 
