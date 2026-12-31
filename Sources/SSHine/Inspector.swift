@@ -101,12 +101,12 @@ struct Inspector: View {
                     }
                 }
                 if let resolved = server.resolved {
-                    row("Address", source("hostname", isSet: server.settings?.hostName != nil)) { Text(resolved.hostname).font(.body.monospaced()).textSelection(.enabled) }
+                    row("Address", source("hostname", isSet: server.settings?.hostName != nil, isInName: origins?.source(of: "hostname", isSetHere: false) == .standard)) { Text(resolved.hostname).font(.body.monospaced()).textSelection(.enabled) }
                 }
-                row("Username", source("user", isSet: server.settings?.user != nil, draft.fields.user != draft.saved.user, isTyped: server.target.user != nil)) {
+                row("Username", source("user", isSet: server.settings?.user != nil, draft.fields.user != draft.saved.user, isInName: server.target.user != nil)) {
                     TextField("Username", text: $draft.fields.user, prompt: prompt(inherited?.user)).focused($focus, equals: .user).accessibilityLabel("Username")
                 }
-                row("Port", source("port", isSet: server.settings?.port != nil, draft.fields.port != draft.saved.port, isTyped: server.target.port != nil)) {
+                row("Port", source("port", isSet: server.settings?.port != nil, draft.fields.port != draft.saved.port, isInName: server.target.port != nil)) {
                     TextField("Port", text: $draft.fields.port, prompt: prompt(inherited.map { String($0.port) })).focused($focus, equals: .port).accessibilityLabel("Port")
                 }
                 row("Key", source("identityfile", isSet: server.settings?.identityFile != nil, draft.fields.key != draft.saved.key)) {
@@ -194,10 +194,13 @@ struct Inspector: View {
         }
     }
 
-    private func source(_ key: String, isSet: Bool, _ isEdited: Bool = false, isTyped: Bool = false) -> String {
+    /// Where a value comes from. `isInName` is for what's part of the server's own entry instead of its settings.
+    private func source(_ key: String, isSet: Bool, _ isEdited: Bool = false, isInName: Bool = false) -> String {
         if isEdited { return "Not saved yet" }
         if isSet { return "Set in SSHine" }
-        if isTyped, server.origin == .added { return "Typed when you connected" }
+        // Such as the port of "[example.org]:2222".
+        if isInName, server.origin == .added { return "Typed when you connected" }
+        if isInName, server.origin == .knownHosts { return "From known_hosts" }
         return origins == nil ? "" : "From \(sourceName(key))".replacingOccurrences(of: "From ssh default", with: "ssh default")
     }
 

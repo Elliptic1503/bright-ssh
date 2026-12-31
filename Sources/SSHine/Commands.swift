@@ -88,12 +88,14 @@ struct ServerCommands: Commands {
             let server = model.current, id = server?.id ?? "", state = model.state, isPinned = state.pinned.contains(id), isHidden = state.hidden.contains(id)
             Group {
                 Button("Open Terminal") { if let server { model.open(server) } }.keyboardShortcut(.return)
+                Button("Open in New Tab") { if let server { model.connect(to: server) } }
                 Button("Open in Split") { if let server { model.connect(to: server, inSplit: true) } }.keyboardShortcut(.return, modifiers: [.command, .option])
                 Button("Connect As…") { model.connectAsRequest = server }
                 Button("Files") { if let server { model.openFiles(server) } }.keyboardShortcut("e")
                 Divider()
                 Button("Server Settings…") { if let server { model.editSettings(of: server) } }.keyboardShortcut(",", modifiers: [.command, .option])
                 Button("Set Up Key…") { model.keyRequest = server }.keyboardShortcut("k", modifiers: [.command, .shift])
+                Button("Save Password…") { model.passwordRequest = server?.resolved.map { PasswordAccount($0) } }.disabled(server?.resolved == nil)
                 Button("Compare Host Keys…") { model.compareRequest = server }.disabled(server?.resolved == nil)
                 Button("Copy ssh Command") { if let server { model.copyCommand(for: server) } }.keyboardShortcut("c", modifiers: [.command, .shift])
                 Divider()
@@ -105,6 +107,13 @@ struct ServerCommands: Commands {
                 Toggle("Login Checks", isOn: Binding(get: { state.loginChecks.contains(id) }, set: { if let server { model.setLoginChecks($0, for: server) } }))
                 Divider()
                 Button(isPinned ? "Unpin" : "Pin") { if isPinned { model.unpin(id) } else { model.pin(id) } }
+                Menu("Move to Group") {
+                    let current = state.group(of: id)?.id
+                    ForEach(state.groups) { group in Button(group.name) { model.move(id, toGroup: group.id) }.disabled(group.id == current) }
+                    Divider()
+                    Button("New Group…") { model.newGroupRequest = .init(server: id) }
+                    Button("Remove from Group") { model.move(id, toGroup: nil) }.disabled(current == nil)
+                }
                 Button(isHidden ? "Show in List" : "Hide") { model.setHidden(!isHidden, id) }
                 Button("Remove from List") { if let server { model.forgetAdded(server) } }.disabled(server?.origin != .added)
             }
