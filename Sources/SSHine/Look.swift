@@ -21,6 +21,8 @@ extension Color {
     static let warning = adaptive(light: 0x9E5400, dark: 0xFFA840, strongLight: 0x7A3F00, strongDark: 0xFFC078)
     /// Doesn't work, or may be dangerous.
     static let alarm = adaptive(light: 0xC21717, dark: 0xFF6B66, strongLight: 0x9A0B0B, strongDark: 0xFF9994)
+    /// A new line in a file.
+    static let added = adaptive(light: 0x1F7A33, dark: 0x5BD075)
     /// Only broadcast uses this one.
     static let broadcast = adaptive(light: 0xC2175C, dark: 0xF0578F, strongLight: 0x99104A, strongDark: 0xFF8CB5)
     /// Dark enough for white text in both appearances.
@@ -189,5 +191,36 @@ struct QuietButtonStyle: ButtonStyle {
             .background(.quaternary.opacity(configuration.isPressed ? 1 : isHovering ? 0.6 : 0), in: .rect(cornerRadius: Radius.small))
             .contentShape(.rect)
             .onHover { isHovering = $0 }
+    }
+}
+
+/// Lays things out in lines, as text does.
+struct Flow: Layout {
+    let spacing: CGFloat, lineSpacing: CGFloat
+
+    private func places(_ width: CGFloat, _ subviews: Subviews) -> (places: [CGPoint], size: CGSize) {
+        var places: [CGPoint] = [], x: CGFloat = 0, y: CGFloat = 0, height: CGFloat = 0, widest: CGFloat = 0
+        for subview in subviews {
+            let size = subview.sizeThatFits(.unspecified)
+            if x > 0, x + size.width > width { x = 0; y += height + lineSpacing; height = 0 }
+            places.append(CGPoint(x: x, y: y))
+            x += size.width + spacing
+            height = max(height, size.height)
+            widest = max(widest, x - spacing)
+        }
+        return (places, CGSize(width: min(widest, width), height: y + height))
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize { places(proposal.width ?? .infinity, subviews).size }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        for (subview, place) in zip(subviews, places(bounds.width, subviews).places) {
+            subview.place(at: CGPoint(x: bounds.minX + place.x, y: bounds.minY + place.y), proposal: .unspecified)
+        }
+    }
+
+    func explicitAlignment(of guide: VerticalAlignment, in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGFloat? {
+        guard guide == .firstTextBaseline, let first = subviews.first else { return nil }
+        return bounds.minY + first.dimensions(in: .unspecified)[.firstTextBaseline]
     }
 }

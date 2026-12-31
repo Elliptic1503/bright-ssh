@@ -175,7 +175,7 @@ struct ServerMenu: View {
         Button("Connect As…") { model.connectAsRequest = server }
         Button("Files") { model.openFiles(server) }
         Divider()
-        Button("Settings") { model.settingsRequest = server }
+        Button("Server Settings…") { model.editSettings(of: server) }
         Button("Set Up Key…") { model.keyRequest = server }
         Button("Compare Host Keys…") { model.compareRequest = server }.disabled(server.resolved == nil)
         Button("Copy ssh Command") { model.copyCommand(for: server) }

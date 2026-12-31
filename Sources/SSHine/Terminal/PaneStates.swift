@@ -75,7 +75,7 @@ struct FailedPage: View {
                     case .loginRefused: Button("Set Up Key…") { model.keyRequest = model.server(pane.serverID) }
                     case .hostKeyChanged: Button("Close") { model.deck.close(pane: pane.id) }
                     case .tooManyKeys: Button("Try Again") { pane.reconnect() }
-                    default: Button("Server Settings…") { model.editSettings(ofServer: pane.serverID) }
+                    default: Button("Server Settings…") { if let server = model.server(pane.serverID) { model.editSettings(of: server) } }
                     }
                     Button("Show ssh's Output") { pane.showsOutput = true }
                 }

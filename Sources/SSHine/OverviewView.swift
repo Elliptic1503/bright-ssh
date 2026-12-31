@@ -271,7 +271,7 @@ extension AppModel {
         case .rebootNeeded: open(server)
         case .loginStopped:
             switch login(of: server)?.problem {
-            case .tooManyKeys: settingsRequest = server
+            case .tooManyKeys: editSettings(of: server, .key)
             case .hostKeyUnknown: open(server)
             default: keyRequest = server
             }

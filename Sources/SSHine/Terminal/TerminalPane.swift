@@ -250,7 +250,7 @@ final class TerminalPane: Identifiable, TerminalOwner {
         switch wayOn {
         case .tryAgain, .reconnect: reconnect()
         case .compareKeys: model.compareKeys(ofServer: serverID)
-        case .chooseKey: model.editSettings(ofServer: serverID)
+        case .chooseKey: if let server = model.server(serverID) { model.editSettings(of: server, .key) }
         }
     }
 

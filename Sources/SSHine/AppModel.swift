@@ -39,7 +39,11 @@ final class AppModel {
     private(set) var overviewFocusRequests = 0
 
     /// Set to show the settings or password sheet for a server.
-    var settingsRequest: Server?
+    /// Set to look at a change to ~/.ssh/config before it's made.
+    var configRequest: ConfigRequest?
+    /// Set to put the keyboard in a field of the inspector.
+    var inspectorFocus: SettingsField?
+    @ObservationIgnored private var drafts: [Server.ID: SettingsDraft] = [:]
     var passwordRequest: PasswordAccount?
     var connectAsRequest: Server?
     var keyRequest: Server?
@@ -621,7 +625,17 @@ final class AppModel {
 
     var shared: SharedConfig { SharedConfig(paths: options.paths, environment: knownEnvironment) }
 
-    func editSettings(ofServer id: Server.ID) { settingsRequest = server(id) }
+    func draft(of server: Server) -> SettingsDraft {
+        if let draft = drafts[server.id] { return draft }
+        let draft = SettingsDraft(server)
+        drafts[server.id] = draft
+        return draft
+    }
+
+    /// Once it's saved, the next one starts from what's in the files.
+    func forgetDraft(of server: Server) {
+        if let new = self.server(server.id), let draft = drafts[server.id] { draft.revert(); draft.refresh(new) } else { drafts[server.id] = nil }
+    }
 
     /// The change to ~/.ssh/config that saving needs, if any, so it can be shown first.
     func neededConfigChange() throws -> SharedConfig.Change? { try shared.planSetUp() }
@@ -682,10 +696,12 @@ final class AppModel {
         if settings.port == nil { settings.port = server.target.port }
         do {
             // The first change to the config, and a server without a name of its own, need a look first.
-            if try neededConfigChange() != nil || snapshot.needsOwnName(server) {
-                var proposal = server
-                proposal.settings = settings
-                settingsRequest = proposal
+            if snapshot.needsOwnName(server) {
+                draft(of: server).fields = SettingsFields(settings, target: server.target)
+                return editSettings(of: server, .name)
+            }
+            if let change = try neededConfigChange() {
+                configRequest = ConfigRequest(server: server, settings: settings, ownName: nil, change: change)
                 return
             }
         } catch { errorMessage = error.localizedDescription; return }

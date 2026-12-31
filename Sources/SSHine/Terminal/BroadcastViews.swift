@@ -94,37 +94,6 @@ private struct BroadcastCheckbox: View {
     }
 }
 
-/// Lays things out in lines, as text does.
-private struct Flow: Layout {
-    let spacing: CGFloat, lineSpacing: CGFloat
-
-    private func places(_ width: CGFloat, _ subviews: Subviews) -> (places: [CGPoint], size: CGSize) {
-        var places: [CGPoint] = [], x: CGFloat = 0, y: CGFloat = 0, height: CGFloat = 0, widest: CGFloat = 0
-        for subview in subviews {
-            let size = subview.sizeThatFits(.unspecified)
-            if x > 0, x + size.width > width { x = 0; y += height + lineSpacing; height = 0 }
-            places.append(CGPoint(x: x, y: y))
-            x += size.width + spacing
-            height = max(height, size.height)
-            widest = max(widest, x - spacing)
-        }
-        return (places, CGSize(width: min(widest, width), height: y + height))
-    }
-
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize { places(proposal.width ?? .infinity, subviews).size }
-
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        for (subview, place) in zip(subviews, places(bounds.width, subviews).places) {
-            subview.place(at: CGPoint(x: bounds.minX + place.x, y: bounds.minY + place.y), proposal: .unspecified)
-        }
-    }
-
-    func explicitAlignment(of guide: VerticalAlignment, in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGFloat? {
-        guard guide == .firstTextBaseline, let first = subviews.first else { return nil }
-        return bounds.minY + first.dimensions(in: .unspecified)[.firstTextBaseline]
-    }
-}
-
 /// Says in words whether a pane receives, and lets it be left out.
 struct BroadcastBadge: View {
     @Environment(AppModel.self) private var model

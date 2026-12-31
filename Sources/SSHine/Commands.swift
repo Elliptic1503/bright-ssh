@@ -92,7 +92,7 @@ struct ServerCommands: Commands {
                 Button("Connect As…") { model.connectAsRequest = server }
                 Button("Files") { if let server { model.openFiles(server) } }.keyboardShortcut("e")
                 Divider()
-                Button("Server Settings…") { model.settingsRequest = server }
+                Button("Server Settings…") { if let server { model.editSettings(of: server) } }.keyboardShortcut(",", modifiers: [.command, .option])
                 Button("Set Up Key…") { model.keyRequest = server }.keyboardShortcut("k", modifiers: [.command, .shift])
                 Button("Compare Host Keys…") { model.compareRequest = server }.disabled(server?.resolved == nil)
                 Button("Copy ssh Command") { if let server { model.copyCommand(for: server) } }.keyboardShortcut("c", modifiers: [.command, .shift])

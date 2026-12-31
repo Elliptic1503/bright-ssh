@@ -21,18 +21,18 @@ struct MainView: View {
                             .popover(isPresented: $model.showsSnippets, arrowEdge: .bottom) { SnippetsPanel().environment(model) }
                     }
             }
-            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { detailWidth = $0 }
             .navigationTitle(title).navigationSubtitle(subtitle)
             .toolbar { toolbar }
             .inspector(isPresented: Binding(get: { model.state.showsInspector }, set: { model.setShowsInspector($0) })) {
                 inspector.inspectorColumnWidth(min: 270, ideal: 300, max: 420)
             }
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { detailWidth = $0 }
         }
         .background { TabShortcuts() }
         .overlay { if model.showsOpener { Opener() } }
         .onAppear { model.setWindowOpen(true) }
         .onDisappear { model.setWindowOpen(false) }
-        .sheet(item: $model.settingsRequest) { ServerSettingsSheet(server: $0) }
+        .sheet(item: $model.configRequest) { ConfigChangeSheet(request: $0) }
         .sheet(item: $model.compareRequest) { CompareKeysSheet(server: $0) }
         .sheet(item: $model.keyRequest) { KeySetupSheet(server: $0, model: model) }
         .sheet(item: $model.connectAsRequest) { ConnectAsSheet(server: $0) }
@@ -76,7 +76,7 @@ struct MainView: View {
     }
 
     @ViewBuilder private var inspector: some View {
-        if let server = model.current { ServerDetailView(server: server).id(server.id) } else {
+        if let server = model.current { Inspector(server: server).id(server.id) } else {
             ContentUnavailableView("No server selected", systemImage: "sidebar.right")
         }
     }

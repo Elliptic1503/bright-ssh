@@ -91,6 +91,9 @@ private func key(_ name: String) -> String { "ssh-ed25519 " + Data("key-\(name)"
         guard case .config(let file, 2) = after.servers.first(where: { $0.id == "web" })?.origin else { Issue.record("wrong origin"); return }
         #expect(file == folder.paths.config, "a server still belongs to the file it came from")
         #expect(await shared.inherited(for: try SSHTarget(host: "web"))?.user == "bob")
+        let origins = await shared.origins(for: try SSHTarget(host: "web"))
+        #expect(origins?.standard.user == NSUserName() && origins?.standard.hostname == "web")
+        #expect(origins?.source(of: "user", isSetHere: false) == .config && origins?.source(of: "port", isSetHere: false) == .standard)
 
         try shared.undo(shared.planUndo())
         #expect(try await plain("web") == "bob@web.example.org:22")
