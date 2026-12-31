@@ -15,9 +15,14 @@ public struct Broadcast: Equatable, Sendable {
 
     public init() {}
 
-    /// Nothing starts out left out, because what's coming is meant for every terminal unless someone says otherwise.
-    public mutating func turn(on: Bool) {
-        isOn = on
+    /// Only what someone has seen on the list of targets receives.
+    public mutating func turnOn(leavingOut panes: Set<UUID> = []) {
+        isOn = true
+        leftOut = panes
+    }
+
+    public mutating func turnOff() {
+        isOn = false
         leftOut = []
     }
 

@@ -12,7 +12,7 @@ import Testing
 
     private func broadcast(leavingOut left: UUID...) -> Broadcast {
         var broadcast = Broadcast()
-        broadcast.turn(on: true)
+        broadcast.turnOn()
         for pane in left { broadcast.setLeftOut(true, pane) }
         return broadcast
     }
@@ -59,9 +59,9 @@ import Testing
         var broadcast = broadcast(leavingOut: a, b)
         broadcast.setLeftOut(false, a)
         #expect(broadcast.receivers(among: panes) == [a, d])
-        broadcast.turn(on: false)
+        broadcast.turnOff()
         #expect(broadcast.mirrors(of: a, among: panes) == [])
-        broadcast.turn(on: true)
+        broadcast.turnOn()
         #expect(broadcast.receivers(among: panes) == [a, b, d])
     }
 

@@ -209,10 +209,6 @@ struct ServerSettingsSheet: View {
     }
 }
 
-private extension Array where Element: Hashable {
-    func removingRepeats() -> [Element] { var seen = Set<Element>(); return filter { seen.insert($0).inserted } }
-}
-
 /// Shows exactly what will change in ~/.ssh/config.
 struct ConfigChangeView: View {
     let change: SharedConfig.Change

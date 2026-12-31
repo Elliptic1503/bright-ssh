@@ -9,7 +9,23 @@ public struct SavedState: Codable, Equatable, Sendable {
         public init(name: String) { self.name = name }
     }
 
+    /// The last time a server was opened.
+    public struct Visit: Codable, Equatable, Sendable {
+        public var server: Server.ID, date: Date
+        public init(server: Server.ID, date: Date) { self.server = server; self.date = date }
+    }
+
     public var groups: [Group] = []
+    /// In the order they were given.
+    public var pinned: [Server.ID] = []
+    /// The latest first.
+    public private(set) var recent: [Visit] = []
+    public var concerns = ConcernLog()
+    /// From live numbers, because nothing else looks at disks.
+    public var fullDisks: [Server.ID: DiskWarning] = [:]
+    public var showsInspector = false
+    /// Of the live numbers beside a terminal.
+    public var numbersWidth: Double = 320
     public var hidden: Set<Server.ID> = []
     public var added: [SSHTarget] = []
     /// Seconds between online checks. Zero turns them off.
@@ -40,6 +56,12 @@ public struct SavedState: Codable, Equatable, Sendable {
     public init(from decoder: any Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         groups = try values.decodeIfPresent([Group].self, forKey: .groups) ?? []
+        pinned = (try? values.decodeIfPresent([Server.ID].self, forKey: .pinned)) ?? []
+        recent = ((try? values.decodeIfPresent([Lenient<Visit>].self, forKey: .recent)) ?? []).compactMap(\.value)
+        concerns = (try? values.decodeIfPresent(ConcernLog.self, forKey: .concerns)) ?? ConcernLog()
+        fullDisks = (try? values.decodeIfPresent([Server.ID: DiskWarning].self, forKey: .fullDisks)) ?? [:]
+        showsInspector = (try? values.decodeIfPresent(Bool.self, forKey: .showsInspector)) ?? false
+        numbersWidth = min(560, max(280, (try? values.decodeIfPresent(Double.self, forKey: .numbersWidth)) ?? 320))
         hidden = try values.decodeIfPresent(Set<Server.ID>.self, forKey: .hidden) ?? []
         checkInterval = try values.decodeIfPresent(TimeInterval.self, forKey: .checkInterval) ?? 300
         fontSize = min(40, max(8, try values.decodeIfPresent(Double.self, forKey: .fontSize) ?? 13))
@@ -56,19 +78,44 @@ public struct SavedState: Codable, Equatable, Sendable {
         added = (try values.decodeIfPresent([Lenient<SSHTarget>].self, forKey: .added) ?? []).compactMap(\.value)
     }
 
-    public mutating func move(_ server: Server.ID, toGroup group: Group.ID?) {
+    /// Goes in front of another server of the group, or to the end.
+    public mutating func move(_ server: Server.ID, toGroup group: Group.ID?, before next: Server.ID? = nil) {
+        guard server != next else { return }
         for index in groups.indices { groups[index].servers.removeAll { $0 == server } }
-        if let group, let index = groups.firstIndex(where: { $0.id == group }) { groups[index].servers.append(server) }
+        if let group, let index = groups.firstIndex(where: { $0.id == group }) { groups[index].servers.insert(server, before: next) }
+    }
+
+    /// Goes in front of another pinned server, or to the end. It stays in its group, for when it's unpinned.
+    public mutating func pin(_ server: Server.ID, before next: Server.ID? = nil) {
+        guard server != next else { return }
+        pinned.removeAll { $0 == server }
+        pinned.insert(server, before: next)
+    }
+
+    public mutating func unpin(_ server: Server.ID) { pinned.removeAll { $0 == server } }
+
+    public mutating func opened(_ server: Server.ID, at date: Date = .now) {
+        recent.removeAll { $0.server == server }
+        recent.insert(Visit(server: server, date: date), at: 0)
+        recent = Array(recent.prefix(20))
     }
 
     /// Keeps a server's place when it gets a name of its own.
     public mutating func rename(_ old: Server.ID, to new: Server.ID) {
         for index in groups.indices { groups[index].servers = groups[index].servers.map { $0 == old ? new : $0 } }
+        pinned = pinned.map { $0 == old ? new : $0 }
+        recent = recent.map { $0.server == old ? Visit(server: new, date: $0.date) : $0 }
+        concerns.rename(old, to: new)
+        if let disk = fullDisks.removeValue(forKey: old) { fullDisks[new] = disk }
         if hidden.remove(old) != nil { hidden.insert(new) }
         if loginChecks.remove(old) != nil { loginChecks.insert(new) }
     }
 
     public func group(of server: Server.ID) -> Group? { groups.first { $0.servers.contains(server) } }
+}
+
+private extension Array where Element: Equatable {
+    mutating func insert(_ element: Element, before next: Element?) { insert(element, at: next.flatMap(firstIndex(of:)) ?? endIndex) }
 }
 
 /// Lets one bad entry in a list be dropped without losing the others.

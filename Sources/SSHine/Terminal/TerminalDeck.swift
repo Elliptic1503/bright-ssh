@@ -163,7 +163,7 @@ final class TerminalDeck {
         guard let index = tabs.firstIndex(where: { $0.tree.panes.contains(id) }) else { return }
         panes.removeValue(forKey: id)?.close()
         // What's opened later isn't what this was turned on for.
-        if panes.isEmpty { broadcast.turn(on: false) }
+        if panes.isEmpty { broadcast.turnOff() }
         didSettle(id, loggedIn: false)
         let tab = tabs[index]
         if let tree = tab.tree.removing(id) {
@@ -237,7 +237,7 @@ final class TerminalDeck {
     var nonReceivers: [TerminalPane] { allPanes.filter { broadcastRole(of: $0) != .receiving } }
 
     func broadcastRole(of pane: TerminalPane) -> Broadcast.Role { broadcast.role(of: .init(id: pane.id, isLoggedIn: pane.isConnected)) }
-    func toggleBroadcast() { broadcast.turn(on: !broadcast.isOn && !panes.isEmpty); focusTerminal() }
+    func toggleBroadcast() { if broadcast.isOn { broadcast.turnOff() } else if !panes.isEmpty { broadcast.turnOn() }; focusTerminal() }
     func setLeftOut(_ isLeftOut: Bool, _ pane: TerminalPane) { broadcast.setLeftOut(isLeftOut, pane.id) }
 
     func didType(_ bytes: [UInt8], in pane: TerminalPane) {
