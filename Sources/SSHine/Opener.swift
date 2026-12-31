@@ -120,6 +120,7 @@ private struct OpenerRow: View {
             Spacer(minLength: Space.s)
             if isSelected { Text(hint).fixedSize() }
         }
+        .foregroundStyle(isSelected ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
         .padding(.horizontal, Space.s).frame(height: 32)
         .background(isSelected ? AnyShapeStyle(Color(nsColor: .selectedContentBackgroundColor)) : AnyShapeStyle(.clear), in: .rect(cornerRadius: Radius.medium + 4))
         .environment(\.backgroundProminence, isSelected ? .increased : .standard)
@@ -148,7 +149,7 @@ private struct OpenerRow: View {
         }
     }
 
-    private var detail: some View { detailText.foregroundStyle(isSelected ? AnyShapeStyle(.primary) : AnyShapeStyle(.quiet)) }
+    private var detail: some View { detailText.foregroundStyle(isSelected ? AnyShapeStyle(.white) : AnyShapeStyle(.quiet)) }
 
     @ViewBuilder private var detailText: some View {
         switch suggestion {
