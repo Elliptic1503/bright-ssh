@@ -53,6 +53,9 @@ import Testing
         #expect(ending(255, loggedIn: true, "client_loop: send disconnect: Broken pipe") == .disconnected("client_loop: send disconnect: Broken pipe"))
         #expect(ending(130, loggedIn: true, "logout") == .finished)
         #expect(ending(nil, loggedIn: true) == .disconnected(nil))
+        #expect(ending(0, loggedIn: true, "Connection to 192.0.2.7 closed by remote host.") == .finished, "someone may have printed that themselves")
+        #expect(ending(255, loggedIn: true, "alice@web:~$ Connection to 192.0.2.7 closed by remote host.", "Connection to 192.0.2.7 closed.") == .disconnected("The server closed it."))
+        #expect(ending(255, loggedIn: true, "Connection to 192.0.2.7 closed.") == .disconnected(nil), "it says no more than that it's over")
     }
 }
 

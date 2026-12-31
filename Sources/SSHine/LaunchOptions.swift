@@ -5,10 +5,12 @@ import Foundation
 /// Options for development. A normal launch has none.
 ///   --ssh-dir <folder>   use this folder instead of ~/.ssh, and keep the app's state in it
 ///   --print-timings      print how long the server list took to appear
+///   --offline            behave as if this Mac had no network connection
 struct LaunchOptions {
     let paths: SSHPaths
     let stateFolder: String
     let printsTimings: Bool
+    let pretendsToBeOffline: Bool
 
     static let current = LaunchOptions(arguments: CommandLine.arguments)
 
@@ -21,6 +23,7 @@ struct LaunchOptions {
             stateFolder = URL.applicationSupportDirectory.appending(path: "SSHine").path
         }
         printsTimings = arguments.contains("--print-timings")
+        pretendsToBeOffline = arguments.contains("--offline")
     }
 
     func printTiming(_ event: String) {

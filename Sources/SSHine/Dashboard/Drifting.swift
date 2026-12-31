@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-/// Moves its content sideways with Core Animation. SwiftUI's own animations wake the app for every frame,
+/// Moves or fades its content with Core Animation. SwiftUI's own animations wake the app for every frame,
 /// but here macOS moves the finished picture and the app can sleep until the next sample.
 struct Drifting<Content: View>: NSViewRepresentable {
     let motion: DriftMotion
@@ -25,6 +25,8 @@ nonisolated enum DriftMotion: Equatable {
     case arriving(from: CGFloat, duration: TimeInterval, id: Date)
     /// Moves this far to the left again and again. It's seamless if the content repeats at that distance.
     case looping(by: CGFloat, duration: TimeInterval)
+    /// Fades from the old picture to the new one whenever the values change.
+    case fading(for: [Double])
 }
 
 final class DriftingView<Content: View>: NSHostingView<Content> {
@@ -52,9 +54,17 @@ final class DriftingView<Content: View>: NSHostingView<Content> {
     private func move() {
         layer?.removeAnimation(forKey: "drift")
         guard window != nil else { return }
+        if case .fading = motion {
+            layoutSubtreeIfNeeded()
+            let fade = CATransition()
+            // Well within the time between two samples.
+            fade.duration = 0.6
+            layer?.add(fade, forKey: "drift")
+            return
+        }
         let animation = CABasicAnimation(keyPath: "transform.translation.x")
         switch motion {
-        case .still: return
+        case .still, .fading: return
         case .arriving(let distance, let duration, _):
             // The new picture and its starting point have to appear in the same frame.
             layoutSubtreeIfNeeded()

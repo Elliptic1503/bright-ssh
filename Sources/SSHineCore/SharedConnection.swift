@@ -28,7 +28,7 @@ public enum LoginProblem: Error, Hashable, Codable, Sendable {
         case .tooManyKeys: "The server hung up because ssh offered too many keys. Choose one key for it in its settings, then try again."
         case .hostKeyChanged: "The server's key has changed or was revoked, so ssh refused to connect."
         case .hostKeyUnknown: "This Mac doesn't know the server's key yet. Connect in a terminal once, check the key, then try again."
-        case .failed(let message): self == .lost || self == .silent ? message : "Couldn't log in: \(message)"
+        case .failed(let message): (self == .lost || self == .silent ? message : "Couldn't log in: \(message)") + (message.hasSuffix(".") ? "" : ".")
         }
     }
 

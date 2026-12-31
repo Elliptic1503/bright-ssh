@@ -56,12 +56,16 @@ public enum PaneEnding: Hashable, Sendable {
 
     public init(status: Int32?, loggedIn: Bool, lines: [String], user: String, host: String) {
         let lines = lines.map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }.suffix(40)
-        let message = lines.last { line in
+        let messages = lines.filter { line in
             ["ssh: ", "Connection ", "client_loop: ", "Timeout, server ", "Received disconnect", "kex_exchange_identification: ", "Read from "]
                 .contains { line.hasPrefix($0) }
         }
+        // ssh ends with "Connection to host closed." whatever the reason was, so that one says nothing.
+        let message = messages.last { !($0.hasPrefix("Connection to ") && $0.hasSuffix(" closed.")) }
         if loggedIn {
-            self = status == 255 || status == nil ? .disconnected(message) : .finished
+            // This one often follows the prompt, on the same line.
+            let wasClosed = lines.contains { $0.contains("Connection to ") && $0.hasSuffix(" closed by remote host.") }
+            self = status == 255 || status == nil ? .disconnected(wasClosed ? "The server closed it." : message) : .finished
         } else if lines.contains(where: { $0.contains("REMOTE HOST IDENTIFICATION HAS CHANGED") }) {
             self = .hostKeyChanged
         } else if lines.contains("Host key verification failed.") {

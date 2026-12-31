@@ -100,6 +100,15 @@ private actor FakeProber: TCPProbing {
         #expect(await prober.count == 1, "nothing is contacted while the Mac is offline")
     }
 
+    @Test func aMacThatStartsWithoutANetworkSaysSo() async {
+        let prober = FakeProber([.connected(milliseconds: 5)])
+        let monitor = OnlineMonitor(prober: prober, interval: 300)
+        await monitor.setNetworkAvailable(false)
+        await monitor.setEndpoints([endpoint(1)])
+        #expect(await waitFor(monitor, [endpoint(1)]) { $0.outcome == .macOffline })
+        #expect(await prober.count == 0)
+    }
+
     /// Five names for one server must not add up to five contacts.
     @Test func namesForOneMachineShareOneCheck() async {
         let prober = FakeProber([.connected(milliseconds: 5)])

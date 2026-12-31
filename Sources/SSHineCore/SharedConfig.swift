@@ -188,6 +188,12 @@ public struct SharedConfig: Sendable {
         return try? await trial?.resolve(target).get()
     }
 
+    /// The settings a server would have if ~/.ssh/config didn't exist.
+    func standard(for target: SSHTarget) async -> ResolvedHost? {
+        let trial = try? Trial(self, main: Data(), app: Data())
+        return try? await trial?.resolve(target).get()
+    }
+
     private func check(_ config: AppConfig, edited: [String], servers: [Server],
                        old: (main: Data, app: Data?), new: (main: Data, app: Data)) async throws {
         let before = try Trial(self, main: old.main, app: old.app ?? Data()), after = try Trial(self, main: new.main, app: new.app)

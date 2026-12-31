@@ -5,34 +5,51 @@ import SwiftUI
 struct SnippetsPanel: View {
     @Environment(AppModel.self) private var model
     @State private var search = ""
+    @State private var chosen: Snippet.ID?
     @FocusState private var isSearching: Bool
 
     var body: some View {
         let snippets = model.state.snippets.filter { $0.matches(search: search) }
+        let current = snippets.first { $0.id == chosen } ?? snippets.first
         VStack(spacing: 0) {
             if model.state.snippets.isEmpty {
-                ContentUnavailableView("No Snippets Yet", systemImage: "text.badge.plus", description: Text("Save commands you use often, and run them in one terminal or in all of them."))
-                    .frame(height: 170)
-            } else {
-                TextField("Search", text: $search, prompt: Text("Search snippets")).textFieldStyle(.roundedBorder).focused($isSearching)
-                    .onSubmit { if let first = snippets.first { use(first, thenReturn: false) } }
-                    .padding(10)
-                Divider()
-                ScrollView {
-                    LazyVStack(spacing: 0) {
-                        ForEach(snippets) { SnippetRow(snippet: $0, use: use); Divider() }
-                        if snippets.isEmpty { Text("Nothing matches “\(search)”.").foregroundStyle(.secondary).padding(20) }
-                    }
+                VStack(alignment: .leading, spacing: Space.xs) {
+                    Text("No snippets yet").font(.headline)
+                    Text("Save commands you use often, and run them in one terminal or in several.").foregroundStyle(.quiet)
                 }
-                .frame(maxHeight: 330).fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading).padding(Space.l)
+            } else {
+                TextField("Search", text: $search, prompt: Text("Search snippets")).accessibilityLabel("Search snippets").textFieldStyle(.roundedBorder).focused($isSearching)
+                    .onKeyPress(keys: [.upArrow, .downArrow], phases: [.down, .repeat]) { press in
+                        guard let index = snippets.firstIndex(where: { $0.id == current?.id }) else { return .ignored }
+                        chosen = snippets[min(max(index + (press.key == .upArrow ? -1 : 1), 0), snippets.count - 1)].id
+                        return .handled
+                    }
+                    .onKeyPress(.return, phases: .down) { press in
+                        guard let current else { return .ignored }
+                        use(current, thenReturn: press.modifiers.contains(.option))
+                        return .handled
+                    }
+                    .padding(Space.s)
+                ScrollViewReader { scroller in
+                    ScrollView {
+                        LazyVStack(spacing: 0) {
+                            ForEach(snippets) { SnippetRow(snippet: $0, isChosen: $0.id == current?.id, use: use) }
+                            if snippets.isEmpty { Text("Nothing matches “\(search)”.").foregroundStyle(.quiet).padding(Space.l) }
+                        }
+                        .padding(.horizontal, Space.xs)
+                    }
+                    .frame(maxHeight: 330).fixedSize(horizontal: false, vertical: true)
+                    .onChange(of: current?.id) { if let id = current?.id { scroller.scrollTo(id) } }
+                }
             }
-            Divider()
+            Divider().padding(.top, Space.xs)
             HStack {
-                if let hint { Text(hint).font(.callout).foregroundStyle(.secondary) }
+                if let hint { Text(hint).font(.callout).foregroundStyle(.quiet) }
                 Spacer()
-                Button("New Snippet…", systemImage: "plus") { close(); model.snippetRequest = .init() }
+                Button("New Snippet…") { close(); model.snippetRequest = .init() }
             }
-            .padding(10)
+            .padding(Space.s)
         }
         .frame(width: 480)
         .onAppear { isSearching = true }
@@ -41,7 +58,9 @@ struct SnippetsPanel: View {
     private var hint: String? {
         guard !model.state.snippets.isEmpty else { return nil }
         guard model.deck.pane?.isConnected == true else { return "Log in to a terminal to use them." }
-        return model.deck.broadcast.isOn ? "Insert and Run use this terminal only." : "Return inserts the first one."
+        guard model.deck.broadcast.isOn else { return "↩ inserts   ⌥↩ runs" }
+        let targets = model.deck.snippetTargets
+        return targets.count > 1 ? "↩ inserts and ⌥↩ runs in \(reach(of: targets))" : "↩ inserts and ⌥↩ runs in this terminal only"
     }
 
     private func use(_ snippet: Snippet, thenReturn: Bool) {
@@ -55,20 +74,21 @@ struct SnippetsPanel: View {
 
 private struct SnippetRow: View {
     @Environment(AppModel.self) private var model
-    let snippet: Snippet
+    let snippet: Snippet, isChosen: Bool
     let use: (Snippet, Bool) -> Void
 
     var body: some View {
-        let isReady = model.deck.pane?.isConnected == true
-        HStack(spacing: 8) {
+        let targets = model.deck.snippetTargets, isReady = !targets.isEmpty
+        let place = targets.count > 1 ? reach(of: targets) : "this terminal"
+        HStack(spacing: Space.s) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(snippet.name).fontWeight(.medium).lineLimit(1)
-                Text(snippet.command).font(.callout.monospaced()).foregroundStyle(.secondary).lineLimit(2)
+                Text(snippet.command).font(.callout.monospaced()).foregroundStyle(.quiet).lineLimit(2)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .help(snippet.command)
-            Button("Insert") { use(snippet, false) }.disabled(!isReady).help("Put it in this terminal without running it")
-            Button("Run") { use(snippet, true) }.disabled(!isReady).help("Run it in this terminal")
+            Button("Insert") { use(snippet, false) }.disabled(!isReady).help("Put it in \(place) without running it")
+            Button("Run") { use(snippet, true) }.disabled(!isReady).help("Run it in \(place)")
             Menu("More", systemImage: "ellipsis.circle") {
                 SnippetBroadcastItems(snippet: snippet)
                 Divider()
@@ -79,7 +99,9 @@ private struct SnippetRow: View {
             .labelStyle(.iconOnly).menuStyle(.button).buttonStyle(.borderless).menuIndicator(.hidden).fixedSize()
         }
         .controlSize(.small)
-        .padding(.horizontal, 12).padding(.vertical, 8)
+        .padding(Space.s)
+        .background(.quaternary.opacity(isChosen ? 1 : 0), in: .rect(cornerRadius: Radius.small))
+        .accessibilityElement(children: .contain).accessibilityAddTraits(isChosen ? .isSelected : [])
     }
 }
 
@@ -114,30 +136,30 @@ struct SnippetSheet: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text(snippet == nil ? "New Snippet" : "Edit Snippet").font(.title2.bold())
-            TextField("Name", text: $name, prompt: Text("Name, such as Disk space")).textFieldStyle(.roundedBorder)
+        VStack(alignment: .leading, spacing: Space.m) {
+            Text(snippet == nil ? "New Snippet" : "Edit Snippet").font(.headline).accessibilityAddTraits(.isHeader)
+            TextField("Name", text: $name, prompt: Text("Name, such as Disk space")).accessibilityLabel("Name").textFieldStyle(.roundedBorder)
             TextEditor(text: $command).font(.body.monospaced()).scrollContentBackground(.hidden)
                 .autocorrectionDisabled()
-                .padding(6).frame(height: 120).background(.background, in: .rect(cornerRadius: 6))
-                .overlay { RoundedRectangle(cornerRadius: 6).strokeBorder(.separator) }
+                .padding(Space.gap).frame(height: 120).background(.background, in: .rect(cornerRadius: Radius.small))
+                .overlay { RoundedRectangle(cornerRadius: Radius.small).strokeBorder(.separator) }
                 .accessibilityLabel("Command")
-            Text("Snippets are saved as plain text, so don't put passwords in them.").font(.callout).foregroundStyle(.secondary)
+            Text("Snippets are saved as plain text, so don't put passwords in them.").font(.callout).foregroundStyle(.quiet)
             if command.trimmingCharacters(in: .newlines).contains(where: \.isNewline) {
-                Text("Some simple shells, such as dash, run each line as soon as it's inserted.").font(.callout).foregroundStyle(.secondary)
+                Text("Some simple shells, such as dash, run each line as soon as it's inserted.").font(.callout).foregroundStyle(.quiet)
             }
-            if let problem { Label(problem, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange) }
+            if let problem { SheetProblem(problem) }
             HStack {
                 if snippet != nil { Button("Delete…", role: .destructive) { asksToDelete = true } }
                 Spacer()
                 Button("Cancel", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)
-                Button("Save", action: save).keyboardShortcut(.defaultAction)
+                Button("Save Snippet", action: save).keyboardShortcut(.defaultAction)
             }
         }
-        .padding(20)
+        .padding(Space.l)
         .frame(width: 460)
         .confirmationDialog("Delete “\(snippet?.name ?? "")”?", isPresented: $asksToDelete) {
-            Button("Delete", role: .destructive) { if let snippet { model.deleteSnippet(snippet.id) }; dismiss() }
+            Button("Delete Snippet", role: .destructive) { if let snippet { model.deleteSnippet(snippet.id) }; dismiss() }
         }
     }
 

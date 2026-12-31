@@ -2,7 +2,7 @@ import Foundation
 
 /// The live numbers for one moment, ready to draw.
 public struct StatsFrame: Hashable, Sendable {
-    public struct Usage: Hashable, Sendable {
+    public struct Usage: Hashable, Codable, Sendable {
         public var used: Double, total: Double
         public init(used: Double, total: Double) { self.used = used; self.total = total }
         /// 0 to 1. Zero if there's nothing to use, such as a server without swap.

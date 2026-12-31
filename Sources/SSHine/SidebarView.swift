@@ -1,47 +1,18 @@
+import AppKit
 import SSHineCore
 import SwiftUI
 
 struct SidebarView: View {
     @Environment(AppModel.self) private var model
     @State private var renaming: (id: UUID, name: String)?
-    @State private var dropTarget: AppModel.Section.Kind?
-    @FocusState private var isSearching: Bool
+    @State private var dropTarget: ServerSection.Kind?
 
     var body: some View {
-        @Bindable var model = model
-        let sections = model.sections
-        List(selection: $model.selection) {
-            ForEach(sections) { section in
-                Section {
-                    ForEach(section.servers) { server in
-                        ServerRow(server: server, status: model.status(of: server), isStopped: model.hasStoppedLogin(server),
-                                  isPostQuantum: model.keyExchange(of: server)?.isPostQuantum)
-                            .draggable(server.id)
-                    }
-                    // A drop anywhere among a group's rows counts, not only on its title.
-                    .dropDestination(for: String.self) { ids, _ in move(ids, to: section.kind) }
-                    if section.servers.isEmpty {
-                        Text("Drag servers here").font(.callout).foregroundStyle(.tertiary)
-                            .frame(maxWidth: .infinity, alignment: .leading).contentShape(.rect)
-                            .dropDestination(for: String.self) { ids, _ in move(ids, to: section.kind) }
-                    }
-                } header: {
-                    header(section)
-                }
-            }
+        Group {
+            // Filling a list that's on screen already makes SwiftUI trip over AppKit's table, with a warning.
+            if model.hasLoaded { list } else { Color.clear }
         }
-        // A new list once the servers are in. Filling the empty one makes SwiftUI trip over AppKit's table, with a warning.
-        .id(model.hasLoaded)
-        .contextMenu(forSelectionType: Server.ID.self) { ids in
-            if let server = model.server(ids.first) { rowMenu(server) }
-        } primaryAction: { ids in
-            if let server = model.server(ids.first) { model.connect(to: server) }
-        }
-        .searchable(text: $model.search, placement: .sidebar, prompt: "Search")
-        .searchFocused($isSearching)
-        .onChange(of: model.searchFocusRequests) { isSearching = true }
-        .overlay { emptyState(sections) }
-        .safeAreaBar(edge: .bottom, spacing: 0) { SidebarFooter() }
+        .safeAreaBar(edge: .bottom, spacing: 0) { SidebarWarnings() }
         .alert("Rename Group", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
             TextField("Name", text: Binding(get: { renaming?.name ?? "" }, set: { renaming?.name = $0 }))
             Button("Rename") { if let renaming { model.renameGroup(renaming.id, to: renaming.name) } }
@@ -50,59 +21,166 @@ struct SidebarView: View {
         .onChange(of: model.hasLoaded) { model.options.printTiming("Server list visible with \(model.snapshot.servers.count) servers") }
     }
 
-    @ViewBuilder private func emptyState(_ sections: [AppModel.Section]) -> some View {
-        if model.hasLoaded, sections.isEmpty {
-            if model.search.isEmpty {
-                ContentUnavailableView("No Servers Yet", systemImage: "server.rack",
-                    description: Text("Servers from known_hosts and your ssh config appear here."))
-            } else {
-                ContentUnavailableView.search(text: model.search)
+    private var list: some View {
+        List(selection: selection) {
+            Label("Overview", systemImage: "sun.max").badge(attentionCount).tag(AppModel.Page.overview)
+                .help("What needs attention (⇧⌘H)")
+            ForEach(model.sections) { section in
+                Section {
+                    ForEach(section.servers) { server in
+                        ServerRow(server: server).tag(AppModel.Page.server(server.id)).draggable(server.id)
+                    }
+                    .dropDestination(for: String.self) { ids, index in
+                        move(ids, to: section.kind, before: section.servers.indices.contains(index) ? section.servers[index].id : nil)
+                    }
+                    if section.servers.isEmpty {
+                        Text("Drag servers here").foregroundStyle(.quiet)
+                            .frame(maxWidth: .infinity, alignment: .leading).contentShape(.rect)
+                            .dropDestination(for: String.self) { ids, _ in move(ids, to: section.kind) }
+                    }
+                } header: { header(section) }
             }
+        }
+        .contextMenu(forSelectionType: AppModel.Page.self) { pages in
+            if case .server(let id) = pages.first, let server = model.server(id) { ServerMenu(server: server) }
+        } primaryAction: { pages in
+            if case .server(let id) = pages.first, let server = model.server(id) { model.open(server) } else { model.showOverview() }
+        }
+        .onKeyPress(.escape) { model.deck.returnToTab() ? .handled : .ignored }
+    }
+
+    /// A click on an open server goes to its terminal, keyboard and all. The arrow keys only show it, or the next
+    /// one pressed would end up in the shell.
+    private var selection: Binding<AppModel.Page?> {
+        Binding { model.shown } set: { page in
+            guard let page, page != model.shown else { return }
+            let isClick = NSApp.currentEvent.map { [.leftMouseDown, .leftMouseUp].contains($0.type) } ?? false
+            model.show(page, takesKeyboard: isClick)
         }
     }
 
-    @ViewBuilder private func header(_ section: AppModel.Section) -> some View {
-        let title = Text(section.title).frame(maxWidth: .infinity, alignment: .leading).contentShape(.rect)
-            .background(dropTarget == section.kind ? AnyShapeStyle(.tint.opacity(0.25)) : AnyShapeStyle(.clear), in: .rect(cornerRadius: 5))
+    private var attentionCount: Int { model.visibleServers.count { !model.concerns(of: $0).isEmpty } }
+
+    // MARK: Groups
+
+    @ViewBuilder private func header(_ section: ServerSection) -> some View {
+        let title = Text(section.title).foregroundStyle(.quiet).frame(maxWidth: .infinity, alignment: .leading).contentShape(.rect)
+            .background(dropTarget == section.kind ? AnyShapeStyle(.tint.opacity(0.25)) : AnyShapeStyle(.clear), in: .rect(cornerRadius: Radius.small))
         switch section.kind {
         case .group(let id):
             title
                 .contextMenu {
                     Button("Rename…") { renaming = (id, section.title) }
+                    Button("Move Up") { model.moveGroup(id, by: -1) }.disabled(model.state.groups.first?.id == id)
+                    Button("Move Down") { model.moveGroup(id, by: 1) }.disabled(model.state.groups.last?.id == id)
+                    Divider()
                     Button("Delete Group", role: .destructive) { model.deleteGroup(id) }
                 }
                 .dropDestination(for: String.self) { ids, _ in move(ids, to: section.kind) } isTargeted: { dropTarget = $0 ? section.kind : nil }
-        case .ungrouped:
+        case .pinned, .others:
             title.dropDestination(for: String.self) { ids, _ in move(ids, to: section.kind) } isTargeted: { dropTarget = $0 ? section.kind : nil }
-        case .hidden:
-            title
+        case .hidden: title
         }
     }
 
-    @discardableResult private func move(_ ids: [String], to section: AppModel.Section.Kind) -> Bool {
-        let group: UUID?
-        switch section {
-        case .group(let id): group = id
-        case .ungrouped: group = nil
-        case .hidden: return false
-        }
+    @discardableResult private func move(_ ids: [String], to section: ServerSection.Kind, before next: Server.ID? = nil) -> Bool {
         let known = ids.filter { model.server($0) != nil }
-        known.forEach { model.move($0, toGroup: group) }
+        for id in known {
+            switch section {
+            case .pinned: model.pin(id, before: next)
+            case .group(let group): model.move(id, toGroup: group, before: next)
+            case .others: model.move(id, toGroup: nil)
+            case .hidden: return false
+            }
+        }
         return !known.isEmpty
     }
+}
 
-    @ViewBuilder private func rowMenu(_ server: Server) -> some View {
-        Button("Connect") { model.connect(to: server) }
+struct ServerRow: View {
+    @Environment(AppModel.self) private var model
+    let server: Server
+    @Environment(\.backgroundProminence) private var prominence
+
+    var body: some View {
+        let concerns = model.concerns(of: server), mark = model.mark(of: server, concerns), status = model.status(of: server)
+        // The colours are too faint on the grey of a selected row.
+        let isPlain = prominence == .increased || model.current?.id == server.id
+        HStack(spacing: Space.gap) {
+            MarkView(mark: mark)
+            // A long name needs all the room there is.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: Space.gap) {
+                    Text(server.displayName)
+                    if let detail = model.details[server.id] { Text(detail).foregroundStyle(isPlain ? AnyShapeStyle(.primary.opacity(0.85)) : AnyShapeStyle(.quiet)) }
+                }
+                Text(server.displayName).truncationMode(.middle)
+            }
+            .lineLimit(1)
+            Spacer(minLength: 0)
+            if let concern = concerns.first {
+                Text(label(concern)).font(.callout).foregroundStyle(isPlain ? AnyShapeStyle(.primary) : AnyShapeStyle(concern.kind.colour))
+                    .fixedSize()
+            } else if model.keyExchange(of: server)?.isPostQuantum == false {
+                Image(systemName: KeyExchange.classicalSymbol).font(.caption).foregroundStyle(.quiet).accessibilityLabel("Not post-quantum yet")
+            }
+        }
+        .help(help(status, concerns))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(server.displayName)
+        .accessibilityValue((concerns.isEmpty ? [mark.title] : concerns.map(\.kind.title)).joined(separator: ", "))
+    }
+
+    private func label(_ concern: Concern) -> String {
+        guard concern.kind == .diskNearlyFull, let disk = model.state.fullDisks[server.id] else { return concern.kind.short }
+        return "Disk \(disk.space.fraction.formatted(.percent.precision(.fractionLength(0))))"
+    }
+
+    private func help(_ status: ServerStatus, _ concerns: [Concern]) -> String {
+        let login = server.resolved.map { "\($0.user)@\($0.endpoint)" + ($0.indirectRoute.map { ", through \($0)" } ?? "") }
+        let others = concerns.filter { $0.reason != status.evidence }.map { "\($0.kind.title). \($0.reason)" }
+        let exchange = model.keyExchange(of: server)?.isPostQuantum == false ? "Its connections aren't post-quantum yet." : nil
+        return ([login, status.explanation] + others + [exchange]).compactMap { $0 }.joined(separator: "\n\n")
+    }
+}
+
+extension ServerStatus {
+    /// The evidence and when it was gathered.
+    var explanation: String { summary + (also.map { "\n\n\($0.text)" + When.sentence($0.date) } ?? "") }
+    var summary: String { "\(title). \(evidence)" + When.sentence(checkedAt) }
+
+    var title: String {
+        switch state {
+        case .online: "Online"
+        case .offline: "Offline"
+        case .rebootNeeded: "Reboot needed"
+        case .unknown: "Unknown"
+        }
+    }
+}
+
+/// Everything that can be done with a server, for wherever one is shown.
+struct ServerMenu: View {
+    @Environment(AppModel.self) private var model
+    let server: Server
+
+    var body: some View {
+        Button("Open Terminal") { model.open(server) }
+        Button("Open in New Tab") { model.connect(to: server) }
+        Button("Open in Split") { model.connect(to: server, inSplit: true) }.disabled(model.deck.pane == nil)
         Button("Connect As…") { model.connectAsRequest = server }
-        Button("Dashboard") { model.deck.openDashboard(server) }
-        Button("Files") { model.deck.openFiles(server) }
-        Button("Settings…") { model.settingsRequest = server }
-        Button("Set Up a Key…") { model.keyRequest = server }
+        Button("Files") { model.openFiles(server) }
         Divider()
+        Button("Server Settings…") { model.editSettings(of: server) }
+        Button("Set Up Key…") { model.keyRequest = server }
+        Button("Save Password…") { model.passwordRequest = server.resolved.map { PasswordAccount($0) } }.disabled(server.resolved == nil)
+        Button("Compare Host Keys…") { model.compareRequest = server }.disabled(server.resolved == nil)
         Button("Copy ssh Command") { model.copyCommand(for: server) }
+        Divider()
         Button("Check Now") { model.checkNow([server]) }.disabled(!model.canCheck(server))
         Toggle("Login Checks", isOn: Binding(get: { model.state.loginChecks.contains(server.id) }, set: { model.setLoginChecks($0, for: server) }))
         Divider()
+        if model.state.pinned.contains(server.id) { Button("Unpin") { model.unpin(server.id) } } else { Button("Pin") { model.pin(server.id) } }
         Menu("Move to Group") {
             let current = model.state.group(of: server.id)
             ForEach(model.state.groups) { group in
@@ -112,108 +190,39 @@ struct SidebarView: View {
             Button("New Group…") { model.newGroupRequest = .init(server: server.id) }
             if current != nil { Button("Remove from Group") { model.move(server.id, toGroup: nil) } }
         }
-        if model.state.hidden.contains(server.id) {
-            Button("Show in List") { model.setHidden(false, server.id) }
-        } else {
-            Button("Hide") { model.setHidden(true, server.id) }
-        }
-        if server.origin == .added {
-            Button("Remove from List", role: .destructive) { model.forgetAdded(server) }
-        }
+        if model.state.hidden.contains(server.id) { Button("Show in List") { model.setHidden(false, server.id) } } else { Button("Hide") { model.setHidden(true, server.id) } }
+        if server.origin == .added { Button("Remove from List", role: .destructive) { model.forgetAdded(server) } }
     }
 }
 
-struct ServerRow: View {
-    let server: Server
-    let status: ServerStatus
-    /// Its login checks wait until someone looks at it. The tooltip says why.
-    var isStopped = false
-    /// Nil if that isn't known.
-    var isPostQuantum: Bool?
-
-    var body: some View {
-        HStack(spacing: 8) {
-            StatusBadge(status: status)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(server.displayName).lineLimit(1).truncationMode(.middle)
-                if let subtitle {
-                    Text(subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
-                }
-            }
-            Spacer(minLength: 0)
-            if isStopped {
-                Image(systemName: "exclamationmark.triangle.fill").font(.caption).foregroundStyle(.orange)
-                    .accessibilityLabel("Login checks have stopped")
-            }
-            if isPostQuantum == false {
-                Image(systemName: KeyExchange.classicalSymbol).font(.caption).foregroundStyle(.secondary)
-                    .help("Not post-quantum yet")
-                    .accessibilityLabel("Not post-quantum yet")
-            }
-            if let route = server.resolved?.indirectRoute {
-                Image(systemName: "arrow.triangle.turn.up.right.diamond").font(.caption).foregroundStyle(.secondary)
-                    .help("Reached through \(route)")
-                    .accessibilityLabel("Reached through \(route)")
-            }
-        }
-        .padding(.vertical, 1)
-        .help(status.explanation)
-        .accessibilityElement(children: .combine)
-    }
-
-    private var subtitle: String? {
-        guard let resolved = server.resolved else { return server.problem == nil ? nil : "Problem in the ssh config" }
-        return "\(resolved.user)@\(resolved.endpoint)"
-    }
-}
-
-struct SidebarFooter: View {
+/// Something is wrong with the ssh config itself. Nothing at all if it isn't.
+private struct SidebarWarnings: View {
     @Environment(AppModel.self) private var model
-    @State private var explainsHashes = false
 
     var body: some View {
-        let snapshot = model.snapshot
-        let matched = snapshot.hashedTotal - snapshot.hashedUnmatched
-        VStack(alignment: .leading, spacing: 6) {
-            ForEach(snapshot.problems, id: \.self) { problem in
-                Label(problem, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange).lineLimit(4).textSelection(.enabled)
+        let problems = model.snapshot.problems
+        if !problems.isEmpty || sharedProblem != nil {
+            VStack(alignment: .leading, spacing: Space.s) {
+                ForEach(problems, id: \.self) { problem in label(problem).textSelection(.enabled) }
+                if let sharedProblem { SettingsLink { label(sharedProblem) }.buttonStyle(.plain).help("Open Settings") }
             }
-            if let warning { SettingsLink { Label(warning, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange) }.buttonStyle(.plain) }
-            if snapshot.hashedUnmatched > 0 {
-                Button { explainsHashes = true } label: {
-                    Label("\(snapshot.hashedUnmatched) hashed \(snapshot.hashedUnmatched == 1 ? "entry" : "entries") not shown", systemImage: "number")
-                }
-                .buttonStyle(.plain)
-                .popover(isPresented: $explainsHashes) {
-                    Text("""
-                    known_hosts has \(snapshot.hashedTotal) hashed \(snapshot.hashedTotal == 1 ? "entry" : "entries"). ssh scrambled the names in them on purpose, \
-                    so they can't be listed.\(matched > 0 ? " \(matched) matched servers you already have here." : "")
-
-                    Add a server with Quick Connect and its hashed keys will be recognised.
-                    """).frame(width: 300).padding()
-                }
-            }
-            if model.hiddenCount > 0 {
-                Button { model.showsHidden.toggle() } label: {
-                    Label(model.showsHidden ? "Hide hidden servers" : "\(model.hiddenCount) hidden", systemImage: model.showsHidden ? "eye.slash" : "eye")
-                }
-                .buttonStyle(.plain)
-            }
+            .font(.callout)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(Space.m)
         }
-        .font(.caption)
-        .foregroundStyle(.secondary)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 14)
-        .padding(.vertical, snapshot.problems.isEmpty && snapshot.hashedUnmatched == 0 && model.hiddenCount == 0 && warning == nil ? 0 : 8)
+    }
+
+    private func label(_ text: String) -> some View {
+        Label { Text(text).lineLimit(4) } icon: { Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Color.warning) }
     }
 
     /// Another tool, or someone, has moved or removed the line that makes ssh follow the app's settings.
-    private var warning: String? {
+    private var sharedProblem: String? {
         switch model.snapshot.sharedStatus {
         case .active: nil
-        case .notFirst(_, _, .some): "ssh is ignoring your saved settings for most servers"
-        case .notFirst: "Something in your ssh config now comes before SSHine's settings"
-        case .notSetUp: model.snapshot.appConfig.blocks.isEmpty ? nil : "ssh isn't using your saved settings"
+        case .notFirst(_, _, .some): "ssh ignores your saved settings for most servers."
+        case .notFirst: "Something in your ssh config now comes before SSHine's settings."
+        case .notSetUp: model.snapshot.appConfig.blocks.isEmpty ? nil : "ssh isn't using your saved settings."
         }
     }
 }

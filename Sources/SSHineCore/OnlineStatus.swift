@@ -260,6 +260,7 @@ public actor OnlineMonitor {
     public func setEndpoints(_ endpoints: Set<Endpoint>) {
         schedule.sync(endpoints, now: .now) { .random(in: 0...1) }
         reports = reports.filter { endpoints.contains($0.key) }
+        if !networkAvailable { for endpoint in endpoints where reports[endpoint] == nil { noteMissingNetwork(endpoint) } }
         publish()
         tick()
     }
@@ -297,11 +298,13 @@ public actor OnlineMonitor {
             recheckStale(after: 2)
         } else {
             // Nothing can be said about any server now, least of all that it's offline.
-            for endpoint in schedule.due.keys { reports[endpoint] = CheckReport(outcome: .macOffline, checkedAt: .now) }
+            schedule.due.keys.forEach(noteMissingNetwork)
             publish()
         }
         tick()
     }
+
+    private func noteMissingNetwork(_ endpoint: Endpoint) { reports[endpoint] = CheckReport(outcome: .macOffline, checkedAt: .now) }
 
     /// Leaves recent results alone, so a flapping network doesn't turn into a burst of connections.
     private func recheckStale(after delay: TimeInterval) {

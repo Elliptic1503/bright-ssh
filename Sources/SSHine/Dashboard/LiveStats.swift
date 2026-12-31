@@ -86,11 +86,12 @@ final class LiveStats: Identifiable {
             samples.append(Sample(frame: frame, run: run, isFirst: isFresh))
             isFresh = false
             samples.removeAll { $0.frame.date < frame.date.addingTimeInterval(-Self.window - 10) }
+            model.note(frame.disks, on: target)
         case .unsupported(let system): phase = .unsupported(system: system)
         case .stopped(let problem): phase = .stopped(problem)
         case .waiting(let problem, let until): phase = .waiting(problem, until: until)
         }
-        // The dashboard also shows the system and whether a reboot is pending.
+        // The system and whether a reboot is pending are shown next to the numbers.
         if phase == .live, checkedAt.timeIntervalSinceNow < -model.state.loginInterval {
             checkedAt = .now
             model.checkLogin(target)

@@ -50,6 +50,55 @@ import Testing
     }
 }
 
+@Suite struct SettingsFieldsTests {
+    private func server(_ settings: ServerSettings? = nil, user: String? = nil, port: Int? = nil) throws -> Server {
+        var server = Server(typed: try SSHTarget(host: "web", user: user, port: port))
+        server.settings = settings
+        return server
+    }
+
+    @Test func givesBackWhatWasSaved() throws {
+        let settings = ServerSettings(user: "alice", port: 2222, identityFile: "~/.ssh/id_web", identitiesOnly: true, useKeychain: false, proxyJump: "jump",
+                                      forwardAgent: false, compression: true, keepAlive: 45)
+        let server = try server(settings)
+        #expect(try SettingsFields(server).settings(for: server) { _ in true } == settings)
+    }
+
+    @Test func emptyFieldsLeaveItToTheRestOfTheConfig() throws {
+        let server = try server()
+        var fields = SettingsFields(server)
+        #expect(try fields.settings(for: server).isEmpty)
+        fields.user = "  "; fields.port = " "; fields.jump = ""
+        #expect(try fields.settings(for: server).isEmpty)
+        fields.port = " 2200 "
+        #expect(try fields.settings(for: server) == ServerSettings(port: 2200))
+    }
+
+    @Test func whatWasTypedForANewServerBecomesASetting() throws {
+        let server = try server(user: "bob", port: 2200)
+        #expect(try SettingsFields(server).settings(for: server) == ServerSettings(user: "bob", port: 2200))
+    }
+
+    @Test func refusesWhatCantWork() throws {
+        let server = try server()
+        func fields(_ edit: (inout SettingsFields) -> Void) -> SettingsFields { var fields = SettingsFields(server); edit(&fields); return fields }
+        for broken in [fields { $0.port = "ssh" }, fields { $0.port = "0" }, fields { $0.user = "-oProxyCommand=evil" }, fields { $0.jump = "web" }, fields { $0.key = "id_web" }] {
+            #expect(throws: (any Error).self) { try broken.settings(for: server) { _ in true } }
+        }
+        #expect(throws: ResolveError(message: "There's no key at /nowhere/id.")) { try fields { $0.key = "/nowhere/id" }.settings(for: server) { _ in false } }
+    }
+
+    @Test func tellsWhereAValueComesFrom() {
+        let origins = SettingOrigins(inherited: ResolvedHost(output: "user bob\nport 22\nidentityfile ~/.ssh/a\nidentityfile ~/.ssh/b\nproxyjump jump\n"),
+                                     standard: ResolvedHost(output: "user me\nport 22\nidentityfile ~/.ssh/a\n"))
+        #expect(origins.source(of: "user", isSetHere: true) == .app)
+        #expect(origins.source(of: "user", isSetHere: false) == .config)
+        #expect(origins.source(of: "port", isSetHere: false) == .standard)
+        #expect(origins.source(of: "identityfile", isSetHere: false) == .config && origins.source(of: "proxyjump", isSetHere: false) == .config)
+        #expect(origins.source(of: "compression", isSetHere: false) == .standard, "ssh doesn't mention it at all")
+    }
+}
+
 @Suite struct SharedConfigTests {
     final class Folder {
         let paths: SSHPaths

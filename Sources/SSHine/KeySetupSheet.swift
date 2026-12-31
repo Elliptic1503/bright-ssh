@@ -129,8 +129,8 @@ final class KeyInstaller: TerminalOwner {
         let user = server.resolved?.user ?? "", host = server.resolved?.promptHost ?? server.target.host
         return switch PaneEnding(status: status, loggedIn: false, lines: view.lastLines, user: user, host: host) {
         case .loginRefused: "The server refused the login, so the key wasn't copied."
-        case .tooManyKeys: "The server hung up because ssh offered too many keys. Choose one key for it in its settings first."
-        case .hostKeyChanged: "This server's key has changed, so ssh refused to connect. Compare the keys in its details first."
+        case .tooManyKeys: "The server hung up because ssh offered too many keys. Choose one key for it in the inspector first."
+        case .hostKeyChanged: "This server's host key has changed, so ssh refused to connect. Compare the keys in the inspector first."
         case .hostKeyNotAccepted: "The server's key wasn't accepted, so nothing was copied."
         case .failed(let message?), .disconnected(let message?): message
         default: "The key couldn't be copied. The terminal above shows why."
@@ -177,15 +177,15 @@ struct KeySetupSheet: View {
     init(server: Server, model: AppModel) { _installer = State(initialValue: KeyInstaller(server: server, model: model)) }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Set Up a Key for \(installer.server.displayName)").font(.title2.bold())
-                Text("For logging in as \(installer.account) without a password").foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: Space.l) {
+            VStack(alignment: .leading, spacing: Space.xs) {
+                Text("Set up a key for \(installer.server.displayName)").font(.headline).accessibilityAddTraits(.isHeader)
+                Text("To log in as \(installer.account) without a password.").foregroundStyle(.quiet)
             }
             if installer.phase == .choosing { choices } else { progress }
             buttons
         }
-        .padding(20)
+        .padding(Space.l)
         .frame(width: 600)
         .onAppear {
             keys = model.keySetup.keys
@@ -217,21 +217,21 @@ struct KeySetupSheet: View {
                 if hasPassphrase { keychainToggle }
             } else {
                 Picker("Which", selection: $chosen) { ForEach(keys) { Text("\($0.name) (\($0.type))").tag(Optional($0.id)) } }
-                if let key = keys.first(where: { $0.id == chosen }) { LabeledContent("Fingerprint") { Text(key.fingerprint).font(.caption.monospaced()).textSelection(.enabled) } }
+                if let key = keys.first(where: { $0.id == chosen }) { LabeledContent("Fingerprint") { Fingerprint(key.fingerprint).foregroundStyle(.quiet) } }
                 if isLocked { keychainToggle }
                 if choice?.serverTakesPostQuantum == false, keys.first(where: { $0.id == chosen })?.algorithm == KeyType.postQuantum.name {
-                    Label("\(installer.server.displayName) doesn't take post-quantum keys yet, so this one won't work there.", systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                    SheetProblem("\(installer.server.displayName) doesn't take post-quantum keys yet, so this one won't work there.")
                 }
             }
-            if let problem { Label(problem, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange) }
-            Text(explanation).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            if let problem { SheetProblem(problem) }
+            Text(explanation).font(.callout).foregroundStyle(.quiet).fixedSize(horizontal: false, vertical: true)
         }
         .formStyle(.grouped).scrollDisabled(true).padding(.horizontal, -20).padding(.vertical, -14).fixedSize(horizontal: false, vertical: true)
     }
 
     private var keychainToggle: some View {
         Toggle("Let ssh keep the passphrase in my Keychain", isOn: $installer.keepsPassphrase)
-            .help("Otherwise you type it for every login, and login checks and dashboards can't use the key.")
+            .help("Otherwise you type it for every login, and login checks and live numbers can't use the key.")
     }
 
     private var explanation: String {
@@ -253,9 +253,9 @@ struct KeySetupSheet: View {
     }
 
     @ViewBuilder private var progress: some View {
-        HStack(spacing: 20) {
+        HStack(spacing: Space.l) {
             ForEach(KeyInstaller.Step.allCases.filter { installer.makesKey || $0 != .create }, id: \.self) { step in
-                HStack(spacing: 6) {
+                HStack(spacing: Space.gap) {
                     symbol(step)
                     Text(title(step)).fontWeight(installer.phase == .running(step) ? .semibold : .regular)
                 }
@@ -265,18 +265,18 @@ struct KeySetupSheet: View {
         TerminalHost(view: installer.view)
             .frame(height: 230)
             .background(Color(nsColor: installer.view.nativeBackgroundColor))
-            .clipShape(.rect(cornerRadius: 8))
-            .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(.separator) }
+            .clipShape(.rect(cornerRadius: Radius.medium))
+            .overlay { RoundedRectangle(cornerRadius: Radius.medium).strokeBorder(.separator) }
         switch installer.phase {
         case .done:
-            VStack(alignment: .leading, spacing: 6) {
-                Label { Text("\(installer.key?.name ?? "The key") works for \(installer.account).") } icon: { Image(systemName: "checkmark.seal.fill").foregroundStyle(.white, .green) }
+            VStack(alignment: .leading, spacing: Space.gap) {
+                Label { Text("\(installer.key?.name ?? "The key") works for \(installer.account).") } icon: { Image(systemName: "checkmark.seal.fill").foregroundStyle(Color.good) }
                     .font(.headline)
                 Text("\(installer.wasThereAlready ? "It was on the server already, so nothing was changed. " : "")Should ssh always use this key for \(installer.server.displayName)? It then leaves out the other keys in your agent, here and in Terminal.")
-                    .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    .foregroundStyle(.quiet).fixedSize(horizontal: false, vertical: true)
             }
         case .failed(let reason):
-            Label(reason, systemImage: "exclamationmark.triangle.fill").symbolRenderingMode(.multicolor).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+            SheetProblem(reason)
         default: EmptyView()
         }
     }
@@ -320,11 +320,11 @@ struct KeySetupSheet: View {
 
     @ViewBuilder private func symbol(_ step: KeyInstaller.Step) -> some View {
         if installer.finished.contains(step) {
-            Image(systemName: "checkmark.circle.fill").foregroundStyle(.white, .green).accessibilityLabel("Done")
+            Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.good).accessibilityLabel("Done")
         } else if installer.phase == .running(step) {
-            Image(systemName: "ellipsis.circle.fill").foregroundStyle(.white, Color.accentColor).accessibilityLabel("Now")
+            Image(systemName: "circle.inset.filled").foregroundStyle(.tint).accessibilityLabel("Now")
         } else {
-            Image(systemName: "circle").foregroundStyle(.secondary).accessibilityLabel("Not yet")
+            Image(systemName: "circle").foregroundStyle(.quiet).accessibilityLabel("Not yet")
         }
     }
 }

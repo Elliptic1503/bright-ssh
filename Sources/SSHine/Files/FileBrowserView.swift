@@ -14,19 +14,13 @@ struct FileBrowserView: View {
                 Divider()
                 if let problem = browser.problem { problemBar(problem) }
                 FileTable(browser: browser).overlay { if browser.items.isEmpty { empty } }
-            case .connecting:
-                VStack(spacing: 12) {
-                    ProgressView()
-                    Text("Logging in to \(browser.name)…").foregroundStyle(.secondary)
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            case .connecting: WaitingForFiles(name: browser.name)
             case .stopped(let problem):
-                LoginProblemPage(title: "Can't Show the Files", problem: problem, server: model.server(browser.serverID)) { browser.connect(askingAgain: true) }
+                LoginProblemPage(title: "\(browser.name)'s files need a login", problem: problem, server: model.server(browser.serverID)) { browser.connect(askingAgain: true) }
             case .failed(let reason):
-                ContentUnavailableView {
-                    Label("Not Connected", systemImage: "bolt.horizontal.circle")
-                } description: { Text(reason) } actions: { Button("Connect Again") { browser.connect(askingAgain: true) } }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                StatePage(mark: .concern(.offline), title: "Not connected to \(browser.name)'s files", text: reason) {
+                    Button("Connect Again") { browser.connect(askingAgain: true) }.buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
+                }
             }
             if !browser.transfers.isEmpty { TransferList(browser: browser) }
         }
@@ -54,18 +48,33 @@ struct FileBrowserView: View {
 
     private var empty: some View {
         ContentUnavailableView {
-            Label(browser.hiddenCount > 0 ? "Only Hidden Files" : "Empty Folder", systemImage: "folder")
-        } description: { Text("Drag files here from Finder to copy them to \(browser.name).") }
+            Text(browser.hiddenCount > 0 ? "Only hidden files here" : "This folder is empty").font(.title3.weight(.semibold))
+        } description: { Text("Drag files here from Finder to copy them to \(browser.name).").foregroundStyle(.quiet) }
             .allowsHitTesting(false)
     }
 
     private func problemBar(_ text: String) -> some View {
         HStack(alignment: .firstTextBaseline) {
-            Label(text, systemImage: "exclamationmark.triangle.fill").symbolRenderingMode(.multicolor).textSelection(.enabled)
-            Spacer()
-            Button("Dismiss", systemImage: "xmark") { browser.problem = nil }.labelStyle(.iconOnly).buttonStyle(.plain).foregroundStyle(.secondary)
+            SheetProblem(text)
+            Button("Dismiss", systemImage: "xmark") { browser.problem = nil }.labelStyle(.iconOnly).buttonStyle(.plain).foregroundStyle(.quiet)
         }
-        .padding(.horizontal, 12).padding(.vertical, 8).background(.orange.opacity(0.14))
+        .padding(.horizontal, Space.m).padding(.vertical, Space.s)
+        .overlay(alignment: .bottom) { Divider() }
+    }
+}
+
+/// Until the login is through. Quick ones don't need it, so it waits a moment.
+private struct WaitingForFiles: View {
+    let name: String
+    @State private var isShown = false
+
+    var body: some View {
+        StatePage(title: "Logging in to \(name)…") {}
+            .opacity(isShown ? 1 : 0)
+            .task {
+                try? await Task.sleep(for: .milliseconds(500))
+                isShown = true
+            }
     }
 }
 
@@ -74,28 +83,29 @@ private struct FileBar: View {
     let browser: FileBrowser
 
     var body: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: Space.s) {
             Group {
-                Button("Back", systemImage: "chevron.left") { browser.goBack() }.disabled(browser.back.isEmpty).help("Back")
-                Button("Forward", systemImage: "chevron.right") { browser.goForward() }.disabled(browser.forward.isEmpty).help("Forward")
+                Button("Back", systemImage: "chevron.left") { browser.goBack() }.disabled(browser.back.isEmpty).help("Back (⌘[)")
+                Button("Forward", systemImage: "chevron.right") { browser.goForward() }.disabled(browser.forward.isEmpty).help("Forward (⌘])")
             }
+            .labelStyle(.iconOnly).buttonStyle(.borderless)
             trail
             Group {
-                Button("Go to Folder", systemImage: "arrow.right.to.line") { browser.sheet = .goToFolder }.help("Go to Folder (⇧⌘G)")
-                Button("Reload", systemImage: "arrow.clockwise") { browser.reload() }.help("Read this folder again")
-                Button("Hidden Files", systemImage: browser.showsHidden ? "eye" : "eye.slash") { browser.toggleHidden() }
-                    .help(browser.showsHidden ? "Hide hidden files (⇧⌘.)" : "Show hidden files (⇧⌘.)")
-                Divider().frame(height: 16)
-                Button("New Folder", systemImage: "folder.badge.plus") { browser.sheet = .newFolder }.help("New folder")
-                Button("Upload", systemImage: "square.and.arrow.up") { browser.chooseUpload() }.help("Copy files to this folder")
-                Button("Download", systemImage: "square.and.arrow.down") { browser.downloadSelection() }
-                    .disabled(browser.selection.isEmpty).help("Copy the selected files to this Mac")
+                Button("Upload…") { browser.chooseUpload() }.help("Copy files from this Mac to this folder (⇧⌘U)")
+                Button("Download…") { browser.downloadSelection() }.disabled(browser.selection.isEmpty).help("Copy the selected files to this Mac (⇧⌘L)")
             }
+            .controlSize(.small)
+            Menu("More", systemImage: "ellipsis.circle") {
+                Button("New Folder…") { browser.sheet = .newFolder }
+                Button("Go to Folder…") { browser.sheet = .goToFolder }
+                Button("Reload") { browser.reload() }
+                Divider()
+                Button(browser.showsHidden ? "Hide Hidden Files" : "Show Hidden Files") { browser.toggleHidden() }
+            }
+            .labelStyle(.iconOnly).menuStyle(.button).buttonStyle(.borderless).menuIndicator(.hidden).fixedSize().help("More for this folder")
         }
-        .labelStyle(.iconOnly).buttonStyle(.borderless)
-        .padding(.horizontal, 12)
-        .frame(height: 36)
-        .background(.bar)
+        .padding(.horizontal, Space.m)
+        .frame(height: Height.bar)
     }
 
     private var trail: some View {
@@ -103,11 +113,11 @@ private struct FileBar: View {
             ScrollView(.horizontal) {
                 HStack(spacing: 2) {
                     ForEach(browser.folder?.trail ?? [], id: \.self) { path in
-                        if path.parent != nil { Image(systemName: "chevron.compact.right").foregroundStyle(.tertiary) }
+                        if path.parent != nil { Image(systemName: "chevron.compact.right").foregroundStyle(.quiet).accessibilityHidden(true) }
                         Button(path.name?.text ?? browser.name) { browser.open(path) }
-                            .buttonStyle(.plain).padding(.horizontal, 4).padding(.vertical, 3).contentShape(.rect)
+                            .buttonStyle(.plain).padding(.horizontal, Space.xs).padding(.vertical, 3).contentShape(.rect)
                             .fontWeight(path == browser.folder ? .semibold : .regular)
-                            .foregroundStyle(path == browser.folder ? .primary : .secondary)
+                            .foregroundStyle(path == browser.folder ? Color.primary : .quietText)
                             .help(path.display)
                             .id(path)
                     }
@@ -136,7 +146,6 @@ private struct TransferList: View {
             }
         }
         .frame(height: min(CGFloat(browser.transfers.count) * 45, 180))
-        .background(.bar)
     }
 }
 
@@ -146,23 +155,23 @@ private struct TransferRow: View {
     @State private var showsIssues = false
 
     var body: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: Space.s) {
             symbol.frame(width: 20)
             VStack(alignment: .leading, spacing: 3) {
                 HStack {
                     Text(title).lineLimit(1).truncationMode(.middle)
                     Spacer()
-                    Text(detail).font(.caption.monospacedDigit()).foregroundStyle(.secondary).lineLimit(1)
+                    Text(detail).font(.callout.monospacedDigit()).foregroundStyle(.quiet).lineLimit(1)
                 }
                 if transfer.isRunning, let fraction { Bar(fraction: fraction) }
             }
             if case .finished(let issues) = transfer.phase, !issues.isEmpty {
                 Button("Show") { showsIssues = true }.controlSize(.small).popover(isPresented: $showsIssues) { IssueList(issues: issues) }
             }
-            Button(transfer.isRunning ? "Cancel" : "Dismiss", systemImage: "xmark.circle.fill") { transfer.isRunning ? transfer.cancel() : dismiss() }
-                .labelStyle(.iconOnly).buttonStyle(.plain).foregroundStyle(.secondary).help(transfer.isRunning ? "Cancel" : "Dismiss")
+            Button(transfer.isRunning ? "Cancel" : "Dismiss", systemImage: "xmark") { transfer.isRunning ? transfer.cancel() : dismiss() }
+                .labelStyle(.iconOnly).buttonStyle(.plain).foregroundStyle(.quiet).help(transfer.isRunning ? "Cancel" : "Dismiss")
         }
-        .padding(.horizontal, 12)
+        .padding(.horizontal, Space.m)
         .frame(height: 44)
         .accessibilityElement(children: .contain)
     }
@@ -171,9 +180,9 @@ private struct TransferRow: View {
         switch transfer.phase {
         case .preparing, .running:
             Image(systemName: transfer.kind == .upload ? "arrow.up.circle" : transfer.kind == .download ? "arrow.down.circle" : "trash").foregroundStyle(.tint)
-        case .finished([]): Image(systemName: "checkmark.circle.fill").foregroundStyle(.white, .green)
-        case .finished, .failed: Image(systemName: "exclamationmark.circle.fill").foregroundStyle(.white, .orange)
-        case .cancelled: Image(systemName: "stop.circle").foregroundStyle(.secondary)
+        case .finished([]): Image(systemName: "checkmark.circle").foregroundStyle(.quiet)
+        case .finished, .failed: Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Color.warning)
+        case .cancelled: Image(systemName: "stop.circle").foregroundStyle(.quiet)
         }
     }
 
@@ -231,11 +240,11 @@ private struct IssueList: View {
 
     var body: some View {
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: 10) {
+            LazyVStack(alignment: .leading, spacing: Space.s) {
                 ForEach(Array(issues.enumerated()), id: \.offset) { _, issue in
                     VStack(alignment: .leading, spacing: 2) {
                         Text(issue.name).fontWeight(.medium).lineLimit(2).truncationMode(.middle)
-                        Text(issue.reason).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                        Text(issue.reason).font(.callout).foregroundStyle(.quiet).fixedSize(horizontal: false, vertical: true)
                     }
                 }
             }
@@ -255,16 +264,16 @@ private struct NameSheet: View {
     @FocusState private var isFocused: Bool
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text(title).font(.title3.bold())
-            TextField(prompt, text: $text, prompt: Text(prompt)).autocorrectionDisabled().focused($isFocused).onSubmit(finish)
+        VStack(alignment: .leading, spacing: Space.m) {
+            Text(title).font(.headline).accessibilityAddTraits(.isHeader)
+            TextField(prompt, text: $text, prompt: Text(prompt)).accessibilityLabel(prompt).autocorrectionDisabled().focused($isFocused).onSubmit(finish)
             HStack {
                 Spacer()
                 Button("Cancel", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)
                 Button(button, action: finish).keyboardShortcut(.defaultAction).disabled(text.trimmingCharacters(in: .whitespaces).isEmpty)
             }
         }
-        .padding(20)
+        .padding(Space.l)
         .frame(width: 380)
         .onAppear { isFocused = true }
     }
@@ -283,17 +292,17 @@ private struct ConflictSheet: View {
 
     var body: some View {
         let taken = question.plan.taken, isUpload = question.plan.direction == .upload
-        VStack(alignment: .leading, spacing: 14) {
-            Text(taken.count == 1 ? "A file with this name exists already" : "\(taken.count) files exist already").font(.title3.bold())
-            Text("Replacing \(taken.count == 1 ? "it" : "them") \(isUpload ? "on \(browser.name)" : "on this Mac") can't be undone.").foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: Space.m) {
+            Text(taken.count == 1 ? "There's already a file with this name" : "\(taken.count) of these files are already there").font(.headline).accessibilityAddTraits(.isHeader)
+            Text("Replacing \(taken.count == 1 ? "it" : "them") \(isUpload ? "on \(browser.name)" : "on this Mac") can't be undone.").foregroundStyle(.quiet)
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 4) {
+                LazyVStack(alignment: .leading, spacing: Space.xs) {
                     ForEach(taken, id: \.self) { Text($0).font(.callout.monospaced()).lineLimit(1).truncationMode(.middle).help($0) }
                 }
-                .frame(maxWidth: .infinity, alignment: .leading).padding(8)
+                .frame(maxWidth: .infinity, alignment: .leading).padding(Space.s)
             }
             .frame(height: min(CGFloat(taken.count) * 21 + 16, 180))
-            .background(.background.secondary, in: .rect(cornerRadius: 8))
+            .background(.quaternary.opacity(0.5), in: .rect(cornerRadius: Radius.medium))
             HStack {
                 Button("Cancel", role: .cancel) { browser.answer(question, nil) }.keyboardShortcut(.cancelAction)
                 Spacer()
@@ -302,7 +311,7 @@ private struct ConflictSheet: View {
                 Button("Keep Both") { browser.answer(question, .keepBoth) }.keyboardShortcut(.defaultAction).help("Give the new ones a number")
             }
         }
-        .padding(20)
+        .padding(Space.l)
         .frame(width: 480)
     }
 }
@@ -316,17 +325,17 @@ private struct PermissionsSheet: View {
     private var value: UInt32? { octal.count >= 3 ? UInt32(octal, radix: 8).flatMap { $0 <= 0o7777 ? $0 : nil } : nil }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Permissions").font(.title3.bold())
-                Text(items.count == 1 ? items[0].path.display : "\(items.count) items. All of them get the same permissions.").foregroundStyle(.secondary).lineLimit(2).truncationMode(.middle)
+        VStack(alignment: .leading, spacing: Space.m) {
+            VStack(alignment: .leading, spacing: Space.xs) {
+                Text("Permissions").font(.headline).accessibilityAddTraits(.isHeader)
+                Text(items.count == 1 ? items[0].path.display : "\(items.count) items. All of them get the same permissions.").foregroundStyle(.quiet).lineLimit(2).truncationMode(.middle)
             }
             Grid(alignment: .leading, horizontalSpacing: 24, verticalSpacing: 8) {
                 GridRow {
                     Text("")
                     Text("Read"); Text("Write"); Text(items.allSatisfy(\.isFolder) ? "Open" : "Run")
                 }
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.quiet)
                 ForEach(Array(["Owner", "Group", "Everyone"].enumerated()), id: \.offset) { row, title in
                     GridRow {
                         Text(title)
@@ -337,18 +346,18 @@ private struct PermissionsSheet: View {
                 }
             }
             HStack {
-                TextField("Octal", text: $octal).labelsHidden().font(.body.monospaced()).frame(width: 70).autocorrectionDisabled()
+                TextField("Octal", text: $octal).accessibilityLabel("Permissions as a number").labelsHidden().font(.body.monospaced()).frame(width: 70).autocorrectionDisabled()
                 Text(value.map { String(SFTPAttributes(mode: $0).permissionText.dropFirst()) } ?? "Use three or four digits from 0 to 7.")
-                    .font(value == nil ? .callout : .callout.monospaced()).foregroundStyle(.secondary)
+                    .font(value == nil ? .callout : .callout.monospaced()).foregroundStyle(.quiet)
             }
-            if items.contains(where: \.isLink) { Text("For a link, this changes the file it leads to.").font(.callout).foregroundStyle(.secondary) }
+            if items.contains(where: \.isLink) { Text("For a link, this changes the file it leads to.").font(.callout).foregroundStyle(.quiet) }
             HStack {
                 Spacer()
                 Button("Cancel", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)
-                Button("Change") { if let value { dismiss(); browser.setPermissions(value, of: items) } }.keyboardShortcut(.defaultAction).disabled(value == nil)
+                Button("Change Permissions") { if let value { dismiss(); browser.setPermissions(value, of: items) } }.keyboardShortcut(.defaultAction).disabled(value == nil)
             }
         }
-        .padding(20)
+        .padding(Space.l)
         .frame(width: 400)
         .onAppear { octal = Self.text(items.first?.real.permissions ?? 0o644) }
     }
@@ -361,31 +370,3 @@ private struct PermissionsSheet: View {
 }
 
 /// Everything the browser can do. The items are always there, so that their shortcuts are never missed.
-struct FileCommands: Commands {
-    let model: AppModel
-
-    var body: some Commands {
-        CommandMenu("Files") {
-            let browser = model.deck.tab?.browser.flatMap { $0.isReady ? $0 : nil }, items = browser?.selectedItems ?? []
-            Group {
-                Button("New Folder…") { browser?.sheet = .newFolder }.keyboardShortcut("n", modifiers: [.command, .option])
-                Button("Upload…") { browser?.chooseUpload() }.keyboardShortcut("u", modifiers: [.command, .shift])
-                Button("Go to Folder…") { browser?.sheet = .goToFolder }.keyboardShortcut("g", modifiers: [.command, .shift])
-                Button("Enclosing Folder") { browser?.goUp() }
-                Button("Back") { browser?.goBack() }.keyboardShortcut("[").disabled(browser?.back.isEmpty != false)
-                Button("Forward") { browser?.goForward() }.keyboardShortcut("]").disabled(browser?.forward.isEmpty != false)
-                Button("Reload") { browser?.reload() }
-                Button(model.state.showsHiddenFiles ? "Hide Hidden Files" : "Show Hidden Files") { browser?.toggleHidden() }.keyboardShortcut(".", modifiers: [.command, .shift])
-            }
-            .disabled(browser == nil)
-            Divider()
-            Group {
-                Button("Download…") { browser?.downloadSelection() }.keyboardShortcut("l", modifiers: [.command, .shift])
-                Button("Rename") { browser?.renaming = items.first?.path }.disabled(items.count != 1)
-                Button("Permissions…") { browser?.sheet = .permissions(items) }
-                Button("Delete…") { browser?.deleting = items }
-            }
-            .disabled(items.isEmpty)
-        }
-    }
-}

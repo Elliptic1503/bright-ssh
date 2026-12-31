@@ -12,7 +12,7 @@ import Testing
 
     private func broadcast(leavingOut left: UUID...) -> Broadcast {
         var broadcast = Broadcast()
-        broadcast.turn(on: true)
+        broadcast.turnOn()
         for pane in left { broadcast.setLeftOut(true, pane) }
         return broadcast
     }
@@ -30,6 +30,15 @@ import Testing
 
     @Test func aPasswordTypedAtALoginGoesNowhereElse() {
         #expect(broadcast().mirrors(of: c, among: panes) == [])
+    }
+
+    @Test func pastesAndSnippetsGoWhereTypingGoes() {
+        #expect(Broadcast().recipients(of: a, among: panes) == [a], "broadcast is off")
+        #expect(broadcast().recipients(of: b, among: panes) == [a, b, d], "every terminal that receives, and each of them once")
+        #expect(broadcast().recipients(of: c, among: panes) == [c], "it isn't logged in")
+        #expect(broadcast(leavingOut: b).recipients(of: b, among: panes) == [b], "it's left out")
+        #expect(broadcast(leavingOut: b).recipients(of: a, among: panes) == [a, d])
+        #expect(broadcast(leavingOut: b, d).recipients(of: a, among: panes) == [a], "nobody else receives")
     }
 
     @Test func leavesOutTerminalsBothWays() {
@@ -50,10 +59,16 @@ import Testing
         var broadcast = broadcast(leavingOut: a, b)
         broadcast.setLeftOut(false, a)
         #expect(broadcast.receivers(among: panes) == [a, d])
-        broadcast.turn(on: false)
+        broadcast.turnOff()
         #expect(broadcast.mirrors(of: a, among: panes) == [])
-        broadcast.turn(on: true)
+        broadcast.turnOn()
         #expect(broadcast.receivers(among: panes) == [a, b, d])
+    }
+
+    @Test func ticksWhatsOnScreenFirst() {
+        #expect(Broadcast.proposal(onScreen: [panes[0], panes[1], panes[2]], all: panes) == [a, b], "a split with several, minus the one at its login")
+        #expect(Broadcast.proposal(onScreen: [panes[0]], all: panes) == [a, b, d], "one alone can't be a broadcast")
+        #expect(Broadcast.proposal(onScreen: [panes[2]], all: [panes[2]]) == [])
     }
 
     /// Between showing the list and agreeing to it, one terminal logs in and another drops out.

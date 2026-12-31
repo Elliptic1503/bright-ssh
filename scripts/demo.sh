@@ -5,8 +5,10 @@
 # --logins puts throwaway Docker containers behind aurora, lighthouse and staging, so that you can
 # log in: aurora with a key, lighthouse with the password in build/demo/password, and staging only
 # as alice, to see what happens with a wrong username. lighthouse says it needs a reboot.
+# --all shows every state there is, with moving numbers. It needs Docker, and scripts/demo/all.sh lists the servers.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+if [[ "${1:-}" == --all ]]; then shift; exec scripts/demo/all.sh "$@"; fi
 logins=; if [[ "${1:-}" == --logins ]]; then logins=1; shift; fi
 extra="${1:-0}"
 demo="$PWD/build/demo"

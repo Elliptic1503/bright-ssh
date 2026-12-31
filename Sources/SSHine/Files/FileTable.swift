@@ -35,7 +35,7 @@ final class FileTableController: NSObject, NSTableViewDataSource, NSTableViewDel
         self.browser = browser
         super.init()
         for (order, title, width, minimum) in [
-            (FileBrowser.Order.name, "Name", 300.0, 140.0), (.size, "Size", 80, 60), (.date, "Modified", 150, 90),
+            (FileBrowser.Order.name, "Name", 300.0, 140.0), (.size, "Size", 80, 60), (.date, "Modified", 150, 130),
             (.permissions, "Permissions", 95, 80), (.owner, "Owner", 120, 60),
         ] {
             let column = NSTableColumn(identifier: .init(order.rawValue))
@@ -59,6 +59,7 @@ final class FileTableController: NSObject, NSTableViewDataSource, NSTableViewDel
         table.target = self
         table.doubleAction = #selector(openClicked)
         table.browser = browser
+        browser.list = table
         table.registerForDraggedTypes([.fileURL])
         table.setDraggingSourceOperationMask(.copy, forLocal: false)
         table.setDraggingSourceOperationMask([], forLocal: true)
@@ -224,6 +225,15 @@ final class FileTableView: NSTableView {
         }
     }
 
+    /// The keyboard belongs here once the files are shown, unless someone has gone elsewhere with it in the meantime.
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        // Names give way first, so that the other columns fit once the size is known.
+        Task { sizeToFit() }
+        guard let window, window.firstResponder === window else { return }
+        window.makeFirstResponder(self)
+    }
+
     /// Only the row that's clicked twice opens, not one that's being renamed.
     override func validateProposedFirstResponder(_ responder: NSResponder, for event: NSEvent?) -> Bool {
         (responder as? NSTextField)?.isEditable ?? super.validateProposedFirstResponder(responder, for: event)
@@ -232,6 +242,13 @@ final class FileTableView: NSTableView {
 
 private final class FileCell: NSTableCellView {
     private let order: FileBrowser.Order
+
+    override var backgroundStyle: NSView.BackgroundStyle { didSet { colourText() } }
+
+    private func colourText() {
+        guard order != .name else { return }
+        textField?.textColor = backgroundStyle == .emphasized ? .white.withAlphaComponent(0.9) : NSColor(Color.quietText)
+    }
 
     init(_ order: FileBrowser.Order, delegate: any NSTextFieldDelegate) {
         self.order = order
@@ -248,6 +265,8 @@ private final class FileCell: NSTableCellView {
             label.delegate = delegate
             label.focusRingType = .exterior
             let image = NSImageView()
+            // The cell says what it is.
+            image.setAccessibilityElement(false)
             image.translatesAutoresizingMaskIntoConstraints = false
             addSubview(image)
             imageView = image
@@ -255,7 +274,7 @@ private final class FileCell: NSTableCellView {
                             image.widthAnchor.constraint(equalToConstant: 18), image.heightAnchor.constraint(equalToConstant: 18),
                             label.leadingAnchor.constraint(equalTo: image.trailingAnchor, constant: 6)]
         } else {
-            label.textColor = .secondaryLabelColor
+            colourText()
             label.font = order == .permissions ? .monospacedSystemFont(ofSize: 11, weight: .regular) : .monospacedDigitSystemFont(ofSize: 12, weight: .regular)
             if order == .size { label.alignment = .right }
             constraints.append(label.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 2))

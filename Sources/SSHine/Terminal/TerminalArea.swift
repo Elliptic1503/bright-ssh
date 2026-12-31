@@ -2,8 +2,64 @@ import AppKit
 import SSHineCore
 import SwiftUI
 
-/// The panes of one tab. Each keeps its identity when the tab is split, so no terminal is ever rebuilt.
+/// One tab: its panes, and the live numbers next to them if they're wanted.
 struct TerminalArea: View {
+    @Environment(AppModel.self) private var model
+    let tab: TerminalDeck.Tab
+    /// While the edge is being dragged.
+    @State private var dragged: Double?
+
+    /// About 55 columns. If the numbers don't leave that much, they go below the terminal.
+    private static let least: CGFloat = 440
+    static let widths: ClosedRange<Double> = 280...560
+
+    var body: some View {
+        GeometryReader { geometry in
+            let size = geometry.size, pane = tab.showsNumbers ? model.deck.panes[tab.focused].flatMap { $0.isWaiting ? nil : $0 } : nil
+            let width = dragged ?? model.state.numbersWidth, isBeside = size.width - width >= Self.least, height = min(236, size.height * 0.48)
+            let room = pane == nil ? size : isBeside ? CGSize(width: size.width - width - 1, height: size.height) : CGSize(width: size.width, height: size.height - height - 1)
+            // The frames are worked out here, so that no terminal is rebuilt when the numbers come, go or move.
+            ZStack(alignment: .topLeading) {
+                Color(nsColor: .separatorColor)
+                Panes(tab: tab).frame(width: max(0, room.width), height: max(0, room.height))
+                if let pane {
+                    NumbersPanel(pane: pane, isWide: !isBeside)
+                        .frame(width: isBeside ? width : size.width, height: isBeside ? size.height : height)
+                        .offset(x: isBeside ? room.width + 1 : 0, y: isBeside ? 0 : room.height + 1)
+                    if isBeside { edge.offset(x: room.width - 4) }
+                }
+            }
+            .coordinateSpace(.named("tab"))
+            .environment(\.tabWidth, size.width)
+        }
+    }
+
+    private var edge: some View {
+        ResizeEdge { width in dragged = min(Self.widths.upperBound, max(Self.widths.lowerBound, width)) } ended: {
+            if let dragged { model.setNumbersWidth(dragged) }
+            dragged = nil
+        }
+    }
+}
+
+private struct ResizeEdge: View {
+    @Environment(\.tabWidth) private var tabWidth
+    let changed: (Double) -> Void, ended: () -> Void
+
+    var body: some View {
+        Color.clear.contentShape(.rect).frame(width: 9).frame(maxHeight: .infinity)
+            .pointerStyle(.columnResize)
+            .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .named("tab")).onChanged { changed(tabWidth - $0.location.x) }.onEnded { _ in ended() })
+            .accessibilityHidden(true)
+    }
+}
+
+extension EnvironmentValues {
+    @Entry fileprivate var tabWidth: CGFloat = 0
+}
+
+/// The panes of one tab. Each keeps its identity when the tab is split, so no terminal is ever rebuilt.
+private struct Panes: View {
     @Environment(AppModel.self) private var model
     let tab: TerminalDeck.Tab
 
@@ -15,7 +71,7 @@ struct TerminalArea: View {
                 Color(nsColor: .separatorColor)
                 ForEach(ids, id: \.self) { id in
                     if let pane = model.deck.panes[id], let frame = layout.panes[id] {
-                        PaneView(pane: pane, isAlone: ids.count == 1, isFocused: tab.focused == id)
+                        PaneView(pane: pane, isFocused: tab.focused == id)
                             .frame(width: frame.width, height: frame.height)
                             .offset(x: frame.minX, y: frame.minY)
                     }
@@ -50,167 +106,96 @@ private struct DividerHandle: View {
 struct PaneView: View {
     @Environment(AppModel.self) private var model
     let pane: TerminalPane
-    let isAlone: Bool
     let isFocused: Bool
 
     var body: some View {
-        let isBroadcasting = model.deck.broadcast.isOn
         VStack(spacing: 0) {
-            if !isAlone || isBroadcasting { header }
+            PaneHeader(pane: pane, isFocused: isFocused)
             if pane.isWaiting {
-                WaitingPane(name: pane.name, detail: pane.address, symbol: "terminal", action: "reconnect", offersAll: isFocused) {
+                WaitingPage(name: pane.name, detail: pane.address, isFocused: isFocused) {
                     model.deck.didFocus(pane.id)
                     pane.reconnect()
                 }
             } else {
-                if let stats = pane.stats { StatsStrip(stats: stats, pane: pane) }
-                PaneHost(pane: pane, model: model).background(Color(nsColor: pane.view.nativeBackgroundColor))
+                PaneHost(pane: pane, model: model).background(Color.terminal).overlay { cover }
                 if pane.askedForClipboard { clipboardQuestion }
-                if case .ended(let ending) = pane.phase { EndedBar(pane: pane, ending: ending) }
+                if case .ended(let ending) = pane.phase, !pane.hasFailedPage { EndedBar(pane: pane, ending: ending) }
             }
         }
         .clipped()
-        .overlay {
-            if isBroadcasting, model.deck.broadcastRole(of: pane) == .receiving {
-                Rectangle().strokeBorder(Color.broadcast, lineWidth: 3).allowsHitTesting(false)
-            }
-        }
     }
 
-    private var header: some View {
-        HStack(spacing: 6) {
-            PhaseSymbol(phase: pane.phase)
-            Text(pane.name).fontWeight(isFocused ? .semibold : .regular).lineLimit(1)
-            Text(pane.address).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
-            Spacer(minLength: 0)
-            if model.deck.broadcast.isOn { BroadcastBadge(pane: pane).fixedSize() }
-            Button("Close Pane", systemImage: "xmark") { model.deck.requestClose(.pane(pane.id)) }
-                .labelStyle(.iconOnly).buttonStyle(.plain).foregroundStyle(.secondary).help("Close this pane (⌘W)")
-        }
-        .font(.caption)
-        .padding(.horizontal, 8)
-        .frame(height: 22)
-        .background(isFocused ? AnyShapeStyle(.tint.opacity(0.18)) : AnyShapeStyle(.bar))
-        .contentShape(.rect)
-        .onTapGesture { model.deck.didFocus(pane.id); model.deck.focusTerminal() }
+    @ViewBuilder private var cover: some View {
+        if pane.phase == .connecting, !pane.hasOutput { ConnectingPage(pane: pane) }
+        if case .ended(let ending) = pane.phase, pane.hasFailedPage { FailedPage(pane: pane, ending: ending) }
     }
 
     private var clipboardQuestion: some View {
         HStack {
-            Label("\(pane.name) tried to copy text to your clipboard.", systemImage: "clipboard").lineLimit(2)
-            Spacer()
+            Text("\(pane.name) tried to put text on your clipboard.").lineLimit(2).frame(maxWidth: .infinity, alignment: .leading)
             Button("Ignore") { pane.askedForClipboard = false }
             Button("Allow for All Servers") { model.setAllowsClipboard(true); pane.askedForClipboard = false }
         }
-        .controlSize(.small).padding(8).background(.bar)
+        .padding(.horizontal, Space.m).padding(.vertical, Space.gap).background(.bar)
+        .overlay(alignment: .top) { Divider() }
     }
 }
 
-/// Stands in for a reopened tab until it's wanted.
-struct WaitingPane: View {
-    @Environment(AppModel.self) private var model
-    let name: String, detail: String, symbol: String, action: String
-    /// Once per tab is enough.
-    var offersAll = true
-    let start: () -> Void
-
-    var body: some View {
-        let count = model.deck.waitingCount
-        Button(action: start) {
-            VStack(spacing: 8) {
-                Image(systemName: symbol).font(.largeTitle).foregroundStyle(.secondary)
-                Text(name).font(.title3.weight(.semibold))
-                Text(detail).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
-                Text("Click to \(action)").foregroundStyle(.tint).padding(.top, 4)
-            }
-            .padding()
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .contentShape(.rect)
-        }
-        .buttonStyle(.plain)
-        .background(Color(nsColor: .underPageBackgroundColor).opacity(0.5))
-        .overlay(alignment: .bottom) {
-            if offersAll, count > 1 { Button("Reconnect All \(count)") { model.deck.reconnectAll() }.controlSize(.small).padding(10) }
-        }
-    }
-}
-
-struct PhaseSymbol: View {
-    let phase: TerminalPane.Phase
-
-    var body: some View {
-        switch phase {
-        case .waiting:
-            Image(systemName: "pause.circle").foregroundStyle(.secondary).accessibilityLabel("Waiting to reconnect")
-        case .connecting:
-            Image(systemName: "ellipsis.circle").foregroundStyle(.secondary).accessibilityLabel("Connecting")
-        case .connected:
-            Image(systemName: "checkmark.circle.fill").foregroundStyle(.white, .green).accessibilityLabel("Connected")
-        case .ended(.finished):
-            Image(systemName: "stop.circle").foregroundStyle(.secondary).accessibilityLabel("Ended")
-        case .ended:
-            Image(systemName: "exclamationmark.circle.fill").foregroundStyle(.white, .orange).accessibilityLabel("Not connected")
-        }
-    }
-}
-
-/// Says why ssh stopped, under its own last words, and offers the likely way on.
-private struct EndedBar: View {
+/// Whose terminal this is, always. The line on top says where the keyboard is.
+private struct PaneHeader: View {
     @Environment(AppModel.self) private var model
     let pane: TerminalPane
-    let ending: PaneEnding
-    @State private var username = ""
-    @State private var keepsUsername = true
+    let isFocused: Bool
+    @State private var isHovering = false
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 10) {
-            VStack(alignment: .leading, spacing: 6) {
-                Text(message).fixedSize(horizontal: false, vertical: true)
-                if case .loginRefused = ending {
-                    HStack {
-                        TextField("Username", text: $username, prompt: Text("Another username")).frame(width: 150).onSubmit(connectAs)
-                        Toggle("Make it the default if it works", isOn: $keepsUsername)
-                    }
-                }
-            }
+        let deck = model.deck, role = deck.broadcast.isOn ? deck.broadcastRole(of: pane) : nil
+        HStack(spacing: Space.gap) {
+            Text(pane.name).fontWeight(.semibold).foregroundStyle(isFocused ? Color.primary : .quietText).lineLimit(1).truncationMode(.middle).layoutPriority(1)
+            Text(pane.user).foregroundStyle(.quiet).lineLimit(1)
             Spacer(minLength: 0)
-            Button("Close") { model.deck.close(pane: pane.id) }
-            switch ending {
-            case .loginRefused:
-                Button(username.isEmpty ? "Try Again" : "Connect", action: connectAs).buttonStyle(.borderedProminent)
-            case .hostKeyChanged:
-                Button("Compare Keys…") { model.compareKeys(ofServer: pane.serverID) }.buttonStyle(.borderedProminent)
-            case .tooManyKeys:
-                Button("Server Settings…") { model.editSettings(ofServer: pane.serverID) }.buttonStyle(.borderedProminent)
-            default:
-                Button("Reconnect") { pane.reconnect() }.buttonStyle(.borderedProminent)
-            }
+            if let role { BroadcastBadge(pane: pane, role: role).fixedSize() } else if let note { Text(note).foregroundStyle(.quiet).fixedSize() }
+            Button("Close Pane", systemImage: "xmark") { deck.requestClose(.pane(pane.id)) }
+                .labelStyle(.iconOnly).font(.caption.weight(.semibold)).buttonStyle(.plain).foregroundStyle(.quiet)
+                .frame(width: 16, height: Height.paneHeader).contentShape(.rect).help("Close this pane (⌘W)")
+                .opacity(isHovering ? 1 : 0)
         }
-        .controlSize(.small)
-        .padding(10)
-        .background(ending == .hostKeyChanged ? AnyShapeStyle(.red.opacity(0.18)) : AnyShapeStyle(.bar))
+        .font(.callout)
+        .padding(.leading, Space.s).padding(.trailing, Space.gap)
+        .frame(height: Height.paneHeader)
+        .background {
+            Color(nsColor: .windowBackgroundColor)
+            if role == .receiving { Color.broadcast.opacity(0.16) }
+        }
+        .overlay(alignment: .top) { line(role).frame(height: 2) }
+        .contentShape(.rect)
+        .onHover { isHovering = $0 }
+        .onTapGesture { deck.didFocus(pane.id); deck.focusTerminal() }
+        .contextMenu {
+            if pane.canReconnect { Button("Reconnect") { pane.reconnect() } }
+            Button("Split Right") { deck.didFocus(pane.id); deck.split(.sideBySide) }
+            Button("Split Down") { deck.didFocus(pane.id); deck.split(.stacked) }
+            Divider()
+            Button("Close Pane") { deck.requestClose(.pane(pane.id)) }
+        }
+        .help(pane.title.isEmpty ? pane.address : "\(pane.address)\n\(pane.title)")
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("\(pane.name), \(pane.user)")
     }
 
-    private var message: String {
-        switch ending {
-        case .finished: "The session has ended."
-        case .loginRefused(let user):
-            "\(pane.name) refused the login for “\(user)”. The username, key or password may be wrong. Servers don't say which."
-        case .tooManyKeys: "\(pane.name) hung up because ssh offered too many keys. Choose one key for it in its settings."
-        case .hostKeyChanged:
-            "This server's key has changed, so ssh refused to connect. It may have been reinstalled, or something may be intercepting the connection."
-        case .hostKeyNotAccepted: "The server's key wasn't accepted, so nothing was sent."
-        case .failed(let reason): reason ?? "ssh couldn't connect."
-        case .disconnected(let reason): "The connection was lost." + (reason.map { " \($0)" } ?? "")
+    private var note: String? {
+        switch pane.phase {
+        case .connecting: "Connecting…"
+        case .waiting, .ended: "Not connected"
+        case .connected: nil
         }
     }
 
-    private func connectAs() {
-        let name = username.trimmingCharacters(in: .whitespaces)
-        guard !name.isEmpty else { return pane.reconnect() }
-        do { try InputCheck.user(name) } catch { model.errorMessage = error.localizedDescription; return }
-        pane.reconnect(as: name, keepUsername: keepsUsername)
+    @ViewBuilder private func line(_ role: Broadcast.Role?) -> some View {
+        if role == .receiving { Color.broadcast } else if isFocused, !isAlone { model.deck.hasKeyboard ? AnyView(Rectangle().fill(.tint)) : AnyView(Rectangle().fill(.tertiary)) }
     }
+
+    private var isAlone: Bool { model.deck.tab?.tree.panes.count == 1 && model.deck.hasKeyboard }
 }
 
 /// Puts the pane's own terminal view on screen. The terminal outlives this wrapper.
@@ -248,128 +233,14 @@ private final class PaneContainer: NSView {
         super.viewDidMoveToWindow()
         observation = window?.observe(\.firstResponder) { [weak self] window, _ in
             MainActor.assumeIsolated {
-                guard let self, let focused = window.firstResponder as? NSView, focused.isDescendant(of: self.pane.view) else { return }
-                self.deck.didFocus(self.pane.id)
-            }
-        }
-        if let window, pane.view.superview === self, deck.isFocused(pane.id) { window.makeFirstResponder(pane.view) }
-    }
-}
-
-/// Tabs for the open terminals, with the server details as the first one.
-struct TabBar: View {
-    @Environment(AppModel.self) private var model
-
-    var body: some View {
-        let deck = model.deck
-        HStack(spacing: 6) {
-            Button("Server Details", systemImage: "info.circle") { deck.selected = nil }
-                .labelStyle(.iconOnly).buttonStyle(TabButtonStyle(isSelected: deck.selected == nil)).help("Server details (⌘0)")
-            ScrollViewReader { scroller in
-                ScrollView(.horizontal) {
-                    HStack(spacing: 6) {
-                        ForEach(Array(deck.tabs.enumerated()), id: \.element.id) { TabItem(tab: $1, number: $0 + 1).id($1.id) }
-                    }
-                }
-                .scrollIndicators(.never)
-                .onChange(of: deck.selected) { if let id = deck.selected { scroller.scrollTo(id) } }
-            }
-            Group {
-                Button("Split Right", systemImage: "rectangle.split.2x1") { deck.split(.sideBySide) }.help("Split side by side (⌘D)")
-                Button("Split Down", systemImage: "rectangle.split.1x2") { deck.split(.stacked) }.help("Split one above the other (⇧⌘D)")
-                Button("Live Stats", systemImage: deck.pane?.stats == nil ? "gauge.with.dots.needle.bottom.50percent" : "gauge.with.dots.needle.bottom.50percent.badge.minus") {
-                    deck.pane?.toggleStats()
-                }
-                .help("Live numbers above this terminal (⇧⌘B)")
-            }
-            .labelStyle(.iconOnly).buttonStyle(.borderless).disabled(deck.pane == nil)
-            Button("Broadcast", systemImage: broadcastSymbol) { deck.toggleBroadcast() }
-                .foregroundStyle(deck.broadcast.isOn ? AnyShapeStyle(Color.broadcast) : AnyShapeStyle(.primary))
-                .help(deck.broadcast.isOn ? "Stop broadcasting (⇧⌘I)" : "Type into all terminals at once (⇧⌘I)")
-                .labelStyle(.iconOnly).buttonStyle(.borderless).disabled(deck.panes.isEmpty)
-            Button("Snippets", systemImage: "text.badge.plus") { model.showsSnippets = true }
-                .help("Saved commands (⇧⌘S)").labelStyle(.iconOnly).buttonStyle(.borderless)
-                .popover(isPresented: Binding(get: { model.showsSnippets }, set: { model.showsSnippets = $0 }), arrowEdge: .bottom) {
-                    SnippetsPanel().environment(model)
-                }
-        }
-        .padding(.horizontal, 10)
-        .frame(height: 36)
-        .background(.bar)
-        .overlay(alignment: .bottom) { Divider() }
-    }
-}
-
-private struct TabItem: View {
-    @Environment(AppModel.self) private var model
-    let tab: TerminalDeck.Tab
-    let number: Int
-    @State private var isHovering = false
-
-    var body: some View {
-        let deck = model.deck, panes = deck.panes(of: tab), pane = deck.panes[tab.focused] ?? panes.first
-        if let serverID = tab.serverID ?? pane?.serverID {
-            let isSelected = deck.selected == tab.id
-            HStack(spacing: 2) {
-                Button { deck.selected = tab.id } label: {
-                    HStack(spacing: 6) {
-                        if let name = tab.name {
-                            Image(systemName: tab.kind.symbol).accessibilityLabel(tab.kind.title).foregroundStyle(tab.isWaiting ? .secondary : .primary)
-                            Text(name).lineLimit(1)
-                            if tab.browser?.isBusy == true { Image(systemName: "arrow.up.arrow.down").font(.caption).foregroundStyle(.tint).accessibilityLabel("Copying") }
-                        } else if let pane {
-                            PhaseSymbol(phase: pane.phase)
-                            Text(pane.name).lineLimit(1)
-                        }
-                        if panes.count > 1 { Text("\(panes.count)").font(.caption).foregroundStyle(.secondary).accessibilityLabel("\(panes.count) panes") }
-                        if deck.broadcast.isOn, panes.contains(where: { deck.broadcastRole(of: $0) == .receiving }) {
-                            Image(systemName: broadcastSymbol).foregroundStyle(Color.broadcast).accessibilityLabel("Receiving the broadcast")
-                        }
-                    }
-                }
-                .buttonStyle(TabButtonStyle(isSelected: isSelected))
-                .overlay(alignment: .trailing) {
-                    if isHovering {
-                        Button("Close Tab", systemImage: "xmark") { deck.requestClose(.tab(tab.id)) }
-                            .labelStyle(.iconOnly).font(.caption2.bold()).buttonStyle(.plain)
-                            .padding(4).background(.regularMaterial, in: .circle).padding(.trailing, 4)
-                            .help("Close this tab (⇧⌘W)")
-                    }
+                guard let self else { return }
+                if let focused = window.firstResponder as? NSView, focused.isDescendant(of: self.pane.view) {
+                    self.deck.keyboardMoved(to: self.pane.id)
+                } else if self.deck.isFocused(self.pane.id) {
+                    self.deck.keyboardMoved(to: nil)
                 }
             }
-            .onHover { isHovering = $0 }
-            .help((pane.map { "\($0.address)\($0.title.isEmpty ? "" : "\n\($0.title)")" } ?? tab.kind.title) + (number < 10 ? "\n⌘\(number)" : ""))
-            .contextMenu {
-                Button("Close Tab") { deck.requestClose(.tab(tab.id)) }
-                Button("Show Server Details") { model.showDetails(ofServer: serverID) }
-            }
         }
-    }
-}
-
-extension SavedSession.Tab.Kind {
-    var title: String {
-        switch self {
-        case .terminals: "Terminal"
-        case .dashboard: "Dashboard"
-        case .files: "Files"
-        }
-    }
-    var symbol: String {
-        switch self {
-        case .terminals: "terminal"
-        case .dashboard: "gauge.with.dots.needle.bottom.50percent"
-        case .files: "folder"
-        }
-    }
-}
-
-private struct TabButtonStyle: ButtonStyle {
-    let isSelected: Bool
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .padding(.horizontal, 10).frame(height: 26)
-            .background(isSelected ? AnyShapeStyle(.tint.opacity(0.22)) : AnyShapeStyle(.quaternary.opacity(configuration.isPressed ? 1 : 0.5)), in: .capsule)
-            .contentShape(.capsule)
+        if let window, pane.view.superview === self, deck.isFocused(pane.id), deck.takesKeyboard { window.makeFirstResponder(pane.view) }
     }
 }

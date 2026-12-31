@@ -15,9 +15,21 @@ public struct Broadcast: Equatable, Sendable {
 
     public init() {}
 
-    /// Nothing starts out left out, because what's coming is meant for every terminal unless someone says otherwise.
-    public mutating func turn(on: Bool) {
-        isOn = on
+    /// Who's ticked before anyone has chosen: the terminals on screen if there are several, because their
+    /// answers can be seen, and otherwise all of them.
+    public static func proposal(onScreen: [Pane], all: [Pane]) -> Set<UUID> {
+        let near = onScreen.filter(\.isLoggedIn)
+        return Set((near.count > 1 ? near : all.filter(\.isLoggedIn)).map(\.id))
+    }
+
+    /// Only what someone has seen on the list of targets receives.
+    public mutating func turnOn(leavingOut panes: Set<UUID> = []) {
+        isOn = true
+        leftOut = panes
+    }
+
+    public mutating func turnOff() {
+        isOn = false
         leftOut = []
     }
 
@@ -38,6 +50,11 @@ public struct Broadcast: Equatable, Sendable {
         guard isOn else { return [] }
         let receivers = receivers(among: panes)
         return receivers.contains(source) ? receivers.filter { $0 != source } : []
+    }
+
+    /// Everyone who gets a paste or a snippet that's put into this terminal: the same ones that get what's typed there.
+    public func recipients(of source: UUID, among panes: [Pane]) -> [UUID] {
+        mirrors(of: source, among: panes).isEmpty ? [source] : receivers(among: panes)
     }
 
     /// Who gets something that was agreed to a moment ago: nobody who wasn't on the list that was shown,

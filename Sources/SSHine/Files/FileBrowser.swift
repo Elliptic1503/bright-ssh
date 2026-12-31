@@ -31,6 +31,8 @@ final class FileBrowser: Identifiable {
     let name: String
     let serverID: Server.ID
     private(set) var phase = Phase.connecting
+    /// The list on screen, which takes the keyboard.
+    @ObservationIgnored weak var list: NSView?
     private(set) var folder: RemotePath?
     private(set) var isLoading = false
     /// Goes up with every change to what the list shows.
@@ -169,9 +171,11 @@ final class FileBrowser: Identifiable {
             await attempt {
                 let real = try await session.resolve(path), items = try await session.list(real)
                 try Task.checkCancellation()
-                let isSame = real == folder
+                let isSame = real == folder, previous = folder
                 if !isSame { arrived(self) }
                 show(real, items, keepsSelection: keepsSelection || isSame)
+                // On the way up, the keyboard carries on from the folder it came from, as in Finder.
+                if let previous, previous.parent == real, items.contains(where: { $0.path == previous }) { selection = [previous] }
                 model.sessionChanged()
             }
             if !Task.isCancelled { isLoading = false }
