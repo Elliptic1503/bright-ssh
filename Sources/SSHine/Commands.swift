@@ -10,7 +10,7 @@ struct FileCommands: Commands {
     var body: some Commands {
         let deck = model.deck, hasPane = deck.pane != nil
         CommandGroup(replacing: .newItem) {
-            Button("Open…") { model.showsOpener = true }.keyboardShortcut("o")
+            Button("Open…") { model.showOpener() }.keyboardShortcut("o")
             Button("New Tab") { model.newTab() }.keyboardShortcut("t")
             Button("Split Right") { deck.split(.sideBySide) }.keyboardShortcut("d").disabled(!hasPane)
             Button("Split Down") { deck.split(.stacked) }.keyboardShortcut("d", modifiers: [.command, .shift]).disabled(!hasPane)
@@ -50,7 +50,7 @@ struct EditCommands: Commands {
     /// The terminal has its own find bar, which works like the one in a text view. Elsewhere there are only servers to find.
     private func find(_ action: NSTextFinder.Action) {
         guard let pane = model.deck.pane, !pane.isWaiting, case let view = pane.view, view.window?.isKeyWindow == true else {
-            model.showsOpener = true
+            model.showOpener()
             return
         }
         let item = NSMenuItem()

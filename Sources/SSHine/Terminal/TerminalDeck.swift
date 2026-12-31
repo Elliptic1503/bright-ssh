@@ -78,6 +78,8 @@ final class TerminalDeck {
     /// Set to ask before closing something that's connected.
     var closeRequest: CloseRequest?
     private(set) var broadcast = Broadcast()
+    /// Those ticked while someone chooses who receives. Nothing is sent before they've agreed. Nil at other times.
+    private(set) var choice: Set<UUID>?
     /// Set to ask before sending something to many terminals.
     var sendRequest: SendRequest?
 
@@ -203,6 +205,8 @@ final class TerminalDeck {
     private func add(_ server: Server) -> TerminalPane {
         let pane = TerminalPane(server: server, model: model)
         panes[pane.id] = pane
+        // Nobody has agreed to this one.
+        if broadcast.isOn { broadcast.setLeftOut(true, pane.id) }
         return pane
     }
 
@@ -230,7 +234,7 @@ final class TerminalDeck {
         guard let index = tabs.firstIndex(where: { $0.tree.panes.contains(id) }) else { return }
         panes.removeValue(forKey: id)?.close()
         // What's opened later isn't what this was turned on for.
-        if panes.isEmpty { broadcast.turnOff() }
+        if panes.isEmpty { broadcast.turnOff(); choice = nil }
         didSettle(id, loggedIn: false)
         let tab = tabs[index]
         if let tree = tab.tree.removing(id) {
@@ -247,6 +251,12 @@ final class TerminalDeck {
             if tabs.isEmpty { model.show(.overview) } else if selected == tab.id { show(tabs[min(index, tabs.count - 1)].id) }
         }
         if takesKeyboard { focusTerminal() }
+    }
+
+    /// Asks about the first one that's connected, and closes the rest.
+    func closeOthers(than id: Tab.ID) {
+        show(id)
+        for other in tabs where other.id != id { requestClose(.tab(other.id)) }
     }
 
     // MARK: Moving around
@@ -310,7 +320,48 @@ final class TerminalDeck {
     var nonReceivers: [TerminalPane] { allPanes.filter { broadcastRole(of: $0) != .receiving } }
 
     func broadcastRole(of pane: TerminalPane) -> Broadcast.Role { broadcast.role(of: .init(id: pane.id, isLoggedIn: pane.isConnected)) }
-    func toggleBroadcast() { if broadcast.isOn { broadcast.turnOff() } else if !panes.isEmpty { broadcast.turnOn() }; focusTerminal() }
+
+    /// Turning it off takes one step, and turning it on takes two.
+    func toggleBroadcast() {
+        if !broadcast.isOn, choice == nil, !panes.isEmpty {
+            let onScreen = (tab.map(panes(of:)) ?? []).map(\.id)
+            // Return means Start now. It mustn't reach a shell before the bar has the keyboard.
+            EarlyKeys.hold()
+            choice = Broadcast.proposal(onScreen: broadcastPanes.filter { onScreen.contains($0.id) }, all: broadcastPanes)
+        } else { stopBroadcast() }
+    }
+
+    func stopBroadcast() {
+        broadcast.turnOff()
+        choice = nil
+        focusTerminal()
+    }
+
+    func startBroadcast() {
+        guard let choice, choice.contains(where: { panes[$0]?.isConnected == true }) else { return }
+        broadcast.turnOn(leavingOut: Set(panes.keys).subtracting(choice))
+        self.choice = nil
+        // What's typed next should go where it was meant to.
+        if let tab, let pane, !choice.contains(pane.id), let first = tab.tree.panes.first(where: choice.contains) { didFocus(first) }
+        focusTerminal()
+    }
+
+    /// The open terminals with a label for each. Several of the same server are numbered.
+    var candidates: [(pane: TerminalPane, label: String)] {
+        var seen: [String: Int] = [:]
+        return allPanes.filter { !$0.isWaiting }.map { pane in
+            seen[pane.name, default: 0] += 1
+            return (pane, seen[pane.name]! > 1 ? "\(pane.name) \(seen[pane.name]!)" : pane.name)
+        }
+    }
+
+    func isIncluded(_ pane: TerminalPane) -> Bool { choice?.contains(pane.id) ?? (broadcastRole(of: pane) == .receiving) }
+
+    func toggleIncluded(_ pane: TerminalPane) {
+        guard pane.isConnected else { return }
+        if choice != nil { choice?.formSymmetricDifference([pane.id]) } else { setLeftOut(isIncluded(pane), pane) }
+    }
+
     func setLeftOut(_ isLeftOut: Bool, _ pane: TerminalPane) { broadcast.setLeftOut(isLeftOut, pane.id) }
 
     func didType(_ bytes: [UInt8], in pane: TerminalPane) {
@@ -406,7 +457,11 @@ final class TerminalDeck {
     }
 
     /// Called when a login has worked, or a terminal has ended or been closed.
-    func didSettle(_ pane: UUID, loggedIn: Bool) { reconnect(reconnecting.settled(pane, loggedIn: loggedIn)) }
+    func didSettle(_ pane: UUID, loggedIn: Bool) {
+        // One that's lost its connection has lost its place, too. A new login isn't the shell that was ticked.
+        if !loggedIn { choice?.remove(pane); if broadcast.isOn { broadcast.setLeftOut(true, pane) } }
+        reconnect(reconnecting.settled(pane, loggedIn: loggedIn))
+    }
 
     /// A little apart, because sshd drops connections when too many arrive at once.
     private func reconnect(_ ids: [UUID]) {

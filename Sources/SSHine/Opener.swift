@@ -26,16 +26,17 @@ struct OpenerButton: View {
 struct Opener: View {
     @Environment(AppModel.self) private var model
     @State private var text = ""
-    @State private var index = 0
+    /// The chosen row, and what was typed when it was chosen. More typing starts at the top again.
+    @State private var choice = (text: "", index: 0)
 
     var body: some View {
-        let found = suggestions
+        let found = suggestions(for: text), index = index(for: text)
         ZStack(alignment: .top) {
             Color.clear.contentShape(.rect).onTapGesture { close() }.accessibilityHidden(true)
             VStack(spacing: 0) {
                 HStack(spacing: Space.s) {
                     Image(systemName: "magnifyingglass").foregroundStyle(.secondary).accessibilityHidden(true)
-                    OpenerField(text: $text, prompt: "Server, user@host:port or snippet") { move($0, in: found) } submit: { act(found, withOption: $0) } cancel: { close() }
+                    OpenerField(text: $text, prompt: "Server, user@host:port or snippet") { move($0, $1) } submit: { act($0, withOption: $1) } cancel: { close() }
                 }
                 .font(.title2).padding(.horizontal, 14).frame(height: 46)
                 Divider()
@@ -43,7 +44,7 @@ struct Opener: View {
                     ForEach(Array(found.enumerated()), id: \.element.id) { row, suggestion in
                         OpenerRow(suggestion: suggestion, isSelected: row == index)
                             .contentShape(.rect)
-                            .onTapGesture { index = row; act(found, withOption: NSEvent.modifierFlags.contains(.option)) }
+                            .onTapGesture { choice = (text, row); act(text, withOption: NSEvent.modifierFlags.contains(.option)) }
                     }
                     if found.isEmpty {
                         Text(text.isEmpty ? "Type an address, such as alice@server.example.org." : "Nothing is called that, and it isn't an address that ssh understands.")
@@ -57,24 +58,28 @@ struct Opener: View {
             .padding(.top, Space.s)
             .accessibilityElement(children: .contain).accessibilityAddTraits(.isModal)
         }
-        .onChange(of: text) { index = 0; announce(suggestions) }
+        .onChange(of: text) { announce(text) }
     }
 
-    private var suggestions: [Suggestion] {
+    private func index(for text: String) -> Int { choice.text == text ? choice.index : 0 }
+
+    private func suggestions(for text: String) -> [Suggestion] {
         // Without a terminal there's nowhere to run a snippet.
         Suggestion.all(for: text, servers: model.visibleServers, snippets: model.deck.snippetTargets.isEmpty ? [] : model.state.snippets,
                        recent: model.state.recent.map(\.server), pinned: model.state.pinned)
     }
 
-    private func move(_ offset: Int, in found: [Suggestion]) {
-        guard !found.isEmpty else { return }
-        index = min(found.count - 1, max(0, index + offset))
-        announce(found)
+    private func move(_ offset: Int, _ typed: String) {
+        choice = (typed, min(max(0, suggestions(for: typed).count - 1), max(0, index(for: typed) + offset)))
+        announce(typed)
     }
 
-    private func act(_ found: [Suggestion], withOption: Bool) {
+    /// Goes by what's in the field right now. The list on screen can be a moment behind someone who types fast,
+    /// and Return mustn't open the server that was on top before.
+    private func act(_ typed: String, withOption: Bool) {
+        let found = suggestions(for: typed), index = index(for: typed)
         guard found.indices.contains(index) else { return }
-        model.showsOpener = false
+        model.hideOpener()
         switch found[index] {
         case .server(let id):
             guard let server = model.server(id) else { return }
@@ -86,12 +91,13 @@ struct Opener: View {
     }
 
     private func close() {
-        model.showsOpener = false
+        model.hideOpener()
         if model.deck.tab != nil { model.deck.focusTerminal() } else { model.focusPage() }
     }
 
     /// The keyboard stays in the field, so VoiceOver has to be told which row is chosen.
-    private func announce(_ found: [Suggestion]) {
+    private func announce(_ typed: String) {
+        let found = suggestions(for: typed), index = index(for: typed)
         guard found.indices.contains(index), NSWorkspace.shared.isVoiceOverEnabled else { return }
         AccessibilityNotification.Announcement(OpenerRow.title(found[index], model)).post()
     }
@@ -166,36 +172,14 @@ private struct OpenerRow: View {
     }
 }
 
-/// Keeps what's typed right after the shortcut until the field is there. It mustn't end up in a shell, or get lost.
-enum EarlyKeys {
-    private static var monitor: Any?
-    private static var events: [NSEvent] = []
-
-    static func hold() {
-        guard monitor == nil else { return }
-        NSApp.keyWindow?.makeFirstResponder(nil)
-        monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { events.append($0); return nil }
-        // In case the field never comes.
-        Task { try? await Task.sleep(for: .seconds(1)); release() }
-    }
-
-    static func release() {
-        guard let monitor else { return }
-        NSEvent.removeMonitor(monitor)
-        self.monitor = nil
-        let held = events
-        events = []
-        held.forEach { $0.window?.sendEvent($0) }
-    }
-}
-
 /// AppKit's field, because the arrow keys and Option-Return belong to the list below it.
 private struct OpenerField: NSViewRepresentable {
     @Binding var text: String
     let prompt: String
-    let move: (Int) -> Void
+    /// Both with what's in the field.
+    let move: (Int, String) -> Void
     /// True if Option was held down.
-    let submit: (Bool) -> Void
+    let submit: (String, Bool) -> Void
     let cancel: () -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
@@ -226,11 +210,12 @@ private struct OpenerField: NSViewRepresentable {
         func controlTextDidChange(_ notification: Notification) { if let field = notification.object as? NSTextField { parent.text = field.stringValue } }
 
         func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
+            let text = textView.string
             switch selector {
-            case #selector(NSResponder.moveUp), #selector(NSResponder.insertBacktab): parent.move(-1)
-            case #selector(NSResponder.moveDown), #selector(NSResponder.insertTab): parent.move(1)
-            case #selector(NSResponder.insertNewline): parent.submit(false)
-            case #selector(NSResponder.insertNewlineIgnoringFieldEditor): parent.submit(true)
+            case #selector(NSResponder.moveUp), #selector(NSResponder.insertBacktab): parent.move(-1, text)
+            case #selector(NSResponder.moveDown), #selector(NSResponder.insertTab): parent.move(1, text)
+            case #selector(NSResponder.insertNewline): parent.submit(text, false)
+            case #selector(NSResponder.insertNewlineIgnoringFieldEditor): parent.submit(text, true)
             case #selector(NSResponder.cancelOperation): parent.cancel()
             default: return false
             }

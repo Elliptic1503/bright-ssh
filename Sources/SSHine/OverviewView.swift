@@ -289,7 +289,7 @@ private struct NoServers: View {
         } description: {
             Text("SSHine lists the servers in your ssh config and known_hosts. Neither has any, so start with an address.")
         } actions: {
-            Button("Connect to a Server…") { model.showsOpener = true }.buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
+            Button("Connect to a Server…") { model.showOpener() }.buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
         }
     }
 }

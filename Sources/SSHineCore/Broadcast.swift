@@ -15,6 +15,13 @@ public struct Broadcast: Equatable, Sendable {
 
     public init() {}
 
+    /// Who's ticked before anyone has chosen: the terminals on screen if there are several, because their
+    /// answers can be seen, and otherwise all of them.
+    public static func proposal(onScreen: [Pane], all: [Pane]) -> Set<UUID> {
+        let near = onScreen.filter(\.isLoggedIn)
+        return Set((near.count > 1 ? near : all.filter(\.isLoggedIn)).map(\.id))
+    }
+
     /// Only what someone has seen on the list of targets receives.
     public mutating func turnOn(leavingOut panes: Set<UUID> = []) {
         isOn = true

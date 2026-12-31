@@ -18,7 +18,7 @@ struct ServerDetailView: View {
                 }
                 LoginCheckCard(server: server)
                 // It's the last card, so what it found would otherwise be out of sight.
-                HostKeysCard(server: server) { withAnimation { position.scrollTo(edge: .bottom) } }
+                HostKeysCard(server: server)
             }
             .padding(24)
             .frame(maxWidth: 760, alignment: .leading)

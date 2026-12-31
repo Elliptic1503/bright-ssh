@@ -184,18 +184,14 @@ final class PaneTerminalView: TerminalView {
 struct TerminalTheme {
     let foreground: NSColor, background: NSColor, ansi: [Int]
 
-    static let dark = TerminalTheme(foreground: hex(0xDFE3EA), background: hex(0x15171C), ansi: [
+    static let dark = TerminalTheme(foreground: .hex(0xDFE3EA), background: .hex(0x13151A), ansi: [
         0x2B2F38, 0xF2777A, 0x8FCB87, 0xEBC477, 0x78AEF5, 0xC69AEB, 0x6CCBD3, 0xC9CED8,
         0x68707F, 0xFF9396, 0xAEE3A6, 0xFFDC97, 0x9BC6FF, 0xDDB6FF, 0x8FE4EB, 0xFFFFFF,
     ])
-    static let light = TerminalTheme(foreground: hex(0x24272E), background: hex(0xFCFCFB), ansi: [
+    static let light = TerminalTheme(foreground: .hex(0x24272E), background: .hex(0xFCFCFB), ansi: [
         0x24272E, 0xC4302B, 0x2E7D32, 0x946200, 0x1F62C9, 0x8A3FB5, 0x0B7A84, 0x8A909B,
         0x5C6370, 0xDB4B45, 0x3E9443, 0xAD7600, 0x3A7BE0, 0xA25ACB, 0x1793A0, 0xB9BEC7,
     ])
-
-    private static func hex(_ value: Int) -> NSColor {
-        NSColor(srgbRed: Double(value >> 16 & 0xFF) / 255, green: Double(value >> 8 & 0xFF) / 255, blue: Double(value & 0xFF) / 255, alpha: 1)
-    }
 }
 
 /// Answers the terminal's questions, and refuses what a server could abuse.

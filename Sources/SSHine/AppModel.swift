@@ -24,9 +24,17 @@ final class AppModel {
     /// Set to ask for a group name. The server, if any, moves into the new group.
     var newGroupRequest: NewGroupRequest?
     /// True while the field for opening something is on screen.
-    var showsOpener = false {
-        didSet { if showsOpener, !oldValue { EarlyKeys.hold() } }
+    private(set) var showsOpener = false
+
+    func showOpener() {
+        // Not behind a question that has to be answered first.
+        guard !showsOpener, NSApp.windows.first(where: \.isMain)?.attachedSheet == nil else { return }
+        EarlyKeys.hold()
+        showsOpener = true
     }
+
+    func hideOpener() { showsOpener = false }
+
     /// Goes up when the overview should get the keyboard.
     private(set) var overviewFocusRequests = 0
 
@@ -462,7 +470,7 @@ final class AppModel {
     func setWindowOpen(_ isOpen: Bool) { liveStats.values.forEach { isOpen ? $0.start() : $0.stop() } }
 
     /// Never does nothing: without a server to open again, it asks for one.
-    func newTab() { if let current { connect(to: current) } else { showsOpener = true } }
+    func newTab() { if let current { connect(to: current) } else { showOpener() } }
 
     func checkAll() {
         isCheckingAll = visibleServers.contains(where: canCheck)

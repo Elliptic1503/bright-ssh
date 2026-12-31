@@ -65,6 +65,12 @@ import Testing
         #expect(broadcast.receivers(among: panes) == [a, b, d])
     }
 
+    @Test func ticksWhatsOnScreenFirst() {
+        #expect(Broadcast.proposal(onScreen: [panes[0], panes[1], panes[2]], all: panes) == [a, b], "a split with several, minus the one at its login")
+        #expect(Broadcast.proposal(onScreen: [panes[0]], all: panes) == [a, b, d], "one alone can't be a broadcast")
+        #expect(Broadcast.proposal(onScreen: [panes[2]], all: [panes[2]]) == [])
+    }
+
     /// Between showing the list and agreeing to it, one terminal logs in and another drops out.
     @Test func sendsOnlyToTheListThatWasAgreed() {
         let listed = broadcast().receivers(among: panes)

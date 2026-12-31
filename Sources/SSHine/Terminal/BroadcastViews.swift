@@ -11,65 +11,134 @@ func reach(of panes: [TerminalPane]) -> String {
     return terminals(panes.count) + (panes.count > 1 ? " on \(servers) server\(servers == 1 ? "" : "s")" : "")
 }
 
-/// Stays above whatever is shown for as long as broadcast is on.
-struct BroadcastBanner: View {
+/// Stays above whatever is shown for as long as broadcast is on. Before that, it asks who should receive.
+struct BroadcastBar: View {
     @Environment(AppModel.self) private var model
+    @FocusState private var hasFocus: Bool
+    @State private var index = 0
 
     var body: some View {
-        let deck = model.deck, receivers = deck.receivers, others = deck.nonReceivers
-        HStack(spacing: 10) {
-            Image(systemName: broadcastSymbol).font(.title3)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(title(receivers)).fontWeight(.semibold)
-                if let note = note(receivers) { Text(note).font(.callout) }
+        let deck = model.deck, candidates = deck.candidates, isChoosing = deck.choice != nil
+        let count = candidates.count { deck.isIncluded($0.pane) }
+        HStack(alignment: .firstTextBaseline, spacing: Space.m) {
+            Image(systemName: broadcastSymbol).accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: Space.xs) {
+                Flow(spacing: Space.m, lineSpacing: Space.xs) {
+                    Text(title(count, isChoosing)).fontWeight(.semibold)
+                    ForEach(Array(candidates.enumerated()), id: \.element.pane.id) { place, candidate in
+                        BroadcastCheckbox(pane: candidate.pane, label: candidate.label, isCurrent: isChoosing && hasFocus && place == index)
+                    }
+                }
+                if let note = note(count, isChoosing) { Text(note).font(.callout) }
             }
-            Spacer(minLength: 0)
-            if !others.isEmpty {
-                Text("\(others.count) not included").font(.callout)
-                    .help(others.map { "\($0.name): \($0.isConnected ? "left out" : "not logged in")" }.joined(separator: "\n"))
-            }
-            Button("Turn Off") { deck.toggleBroadcast() }.help("Stop broadcasting (⇧⌘I)")
+            .frame(minWidth: 160, maxWidth: .infinity, alignment: .leading)
+            if isChoosing {
+                Button("Cancel") { deck.stopBroadcast() }.help("Cancel (esc)")
+                Button("Start") { deck.startBroadcast() }.buttonStyle(.borderedProminent).tint(.broadcastBar).disabled(count == 0).help("Start broadcasting (↩)")
+            } else { Button("Stop") { deck.stopBroadcast() }.help("Stop broadcasting (⇧⌘I)") }
         }
-        .foregroundStyle(.white)
-        .padding(.horizontal, 12).padding(.vertical, 6)
-        .background(Color.broadcastBar)
-        .environment(\.colorScheme, .dark)
-        .accessibilityElement(children: .combine)
+        .foregroundStyle(isChoosing ? AnyShapeStyle(.primary) : AnyShapeStyle(.white))
+        .padding(.horizontal, Space.m).padding(.vertical, 7)
+        .background(isChoosing ? AnyShapeStyle(Color.broadcast.opacity(0.16)) : AnyShapeStyle(Color.broadcastBar), ignoresSafeAreaEdges: [])
+        .transformEnvironment(\.colorScheme) { if !isChoosing { $0 = .dark } }
+        .focusable(isChoosing).focusEffectDisabled().focused($hasFocus)
+        .onKeyPress(keys: [.leftArrow, .rightArrow, .space, .return, .escape]) { press in
+            guard isChoosing else { return .ignored }
+            switch press.key {
+            case .leftArrow: index = max(0, index - 1)
+            case .rightArrow: index = min(candidates.count - 1, index + 1)
+            case .space: if candidates.indices.contains(index) { deck.toggleIncluded(candidates[index].pane) }
+            case .return: deck.startBroadcast()
+            default: deck.stopBroadcast()
+            }
+            return .handled
+        }
+        .onChange(of: isChoosing, initial: true) { if isChoosing { hasFocus = true; index = 0 } }
+        .onChange(of: hasFocus) { if hasFocus { EarlyKeys.release() } }
+        .accessibilityElement(children: .contain).accessibilityLabel(title(count, isChoosing))
     }
 
-    private func title(_ receivers: [TerminalPane]) -> String {
-        guard !receivers.isEmpty else { return "Broadcast is on, but no terminal can receive" }
-        return "Typing goes to \(reach(of: receivers))"
+    private func title(_ count: Int, _ isChoosing: Bool) -> String {
+        if isChoosing { return "Type into" }
+        return count == 0 ? "Broadcast is on, but nothing receives" : count == 1 ? "Typing goes to 1 terminal" : "Typing goes to \(count) terminals"
     }
 
-    private func note(_ receivers: [TerminalPane]) -> String? {
-        guard let pane = model.deck.pane, !receivers.contains(where: { $0.id == pane.id }) else { return nil }
-        return pane.isConnected ? "This terminal is left out, so what you type here stays here."
-            : "This terminal isn't logged in, so what you type here stays here."
+    private func note(_ count: Int, _ isChoosing: Bool) -> String? {
+        let deck = model.deck
+        if isChoosing { return count == 0 ? "Tick at least one terminal that's logged in." : nil }
+        guard let pane = deck.pane, deck.broadcastRole(of: pane) != .receiving else { return nil }
+        return "The terminal with the keyboard isn't included, so what you type stays there."
+    }
+}
+
+private struct BroadcastCheckbox: View {
+    @Environment(AppModel.self) private var model
+    let pane: TerminalPane, label: String, isCurrent: Bool
+
+    var body: some View {
+        let isIncluded = model.deck.isIncluded(pane)
+        Button { model.deck.toggleIncluded(pane) } label: {
+            HStack(spacing: Space.xs) {
+                Image(systemName: isIncluded ? "checkmark.square.fill" : "square")
+                Text(label).lineLimit(1).truncationMode(.middle).frame(maxWidth: 200).fixedSize()
+                if !pane.isConnected { Text("not logged in") }
+            }
+            .padding(.horizontal, 5).padding(.vertical, 1)
+            .overlay { if isCurrent { RoundedRectangle(cornerRadius: Radius.small).strokeBorder(.tint, lineWidth: 2) } }
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain).disabled(!pane.isConnected).focusable(false)
+        .help("\(pane.address)")
+        .accessibilityLabel(label).accessibilityValue(isIncluded ? "Included" : pane.isConnected ? "Not included" : "Not logged in")
+        .accessibilityAddTraits(.isToggle)
+    }
+}
+
+/// Lays things out in lines, as text does.
+private struct Flow: Layout {
+    let spacing: CGFloat, lineSpacing: CGFloat
+
+    private func places(_ width: CGFloat, _ subviews: Subviews) -> (places: [CGPoint], size: CGSize) {
+        var places: [CGPoint] = [], x: CGFloat = 0, y: CGFloat = 0, height: CGFloat = 0, widest: CGFloat = 0
+        for subview in subviews {
+            let size = subview.sizeThatFits(.unspecified)
+            if x > 0, x + size.width > width { x = 0; y += height + lineSpacing; height = 0 }
+            places.append(CGPoint(x: x, y: y))
+            x += size.width + spacing
+            height = max(height, size.height)
+            widest = max(widest, x - spacing)
+        }
+        return (places, CGSize(width: min(widest, width), height: y + height))
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize { places(proposal.width ?? .infinity, subviews).size }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        for (subview, place) in zip(subviews, places(bounds.width, subviews).places) {
+            subview.place(at: CGPoint(x: bounds.minX + place.x, y: bounds.minY + place.y), proposal: .unspecified)
+        }
+    }
+
+    func explicitAlignment(of guide: VerticalAlignment, in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGFloat? {
+        guard guide == .firstTextBaseline, let first = subviews.first else { return nil }
+        return bounds.minY + first.dimensions(in: .unspecified)[.firstTextBaseline]
     }
 }
 
 /// Says in words whether a pane receives, and lets it be left out.
 struct BroadcastBadge: View {
     @Environment(AppModel.self) private var model
-    let pane: TerminalPane
+    let pane: TerminalPane, role: Broadcast.Role
 
     var body: some View {
-        switch model.deck.broadcastRole(of: pane) {
+        switch role {
         case .receiving:
-            Button { model.deck.setLeftOut(true, pane) } label: {
-                Label("Receiving", systemImage: broadcastSymbol).foregroundStyle(.white)
-                    .padding(.horizontal, 7).padding(.vertical, 1).background(Color.broadcastBar, in: .capsule)
-            }
-            .buttonStyle(.plain).help("Click to leave this terminal out (⌥⌘I)")
+            Button { model.deck.setLeftOut(true, pane) } label: { Label("Receiving", systemImage: broadcastSymbol).foregroundStyle(Color.broadcast).fontWeight(.medium) }
+                .buttonStyle(.plain).help("Leave this terminal out (⌥⌘I)")
         case .leftOut:
-            Button { model.deck.setLeftOut(false, pane) } label: {
-                Label("Left Out", systemImage: "nosign").padding(.horizontal, 7).padding(.vertical, 1)
-                    .overlay { Capsule().strokeBorder(.secondary) }.contentShape(.capsule)
-            }
-            .buttonStyle(.plain).help("Click to include this terminal (⌥⌘I)")
-        case .notLoggedIn:
-            Text("Not logged in").foregroundStyle(.secondary).help("Terminals join the broadcast once they've logged in.")
+            Button { model.deck.setLeftOut(false, pane) } label: { Text("Left out").foregroundStyle(.secondary) }
+                .buttonStyle(.plain).help("Include this terminal (⌥⌘I)")
+        case .notLoggedIn: Text("Not logged in").foregroundStyle(.secondary)
         }
     }
 }
