@@ -67,7 +67,7 @@ struct ViewCommands: Commands {
         CommandGroup(before: .sidebar) {
             Button("Overview") { model.showOverview() }.keyboardShortcut("h", modifiers: [.command, .shift])
             Divider()
-            Button(deck.pane?.stats == nil ? "Show Live Numbers" : "Hide Live Numbers") { deck.pane?.toggleStats() }.keyboardShortcut("b").disabled(deck.pane == nil)
+            Button(deck.showsNumbers ? "Hide Live Numbers" : "Show Live Numbers") { model.toggleNumbers() }.keyboardShortcut("b").disabled(model.current == nil)
             Button(state.showsInspector ? "Hide Inspector" : "Show Inspector") { model.setShowsInspector(!state.showsInspector) }.keyboardShortcut("i")
             Button(state.showsTabBar ? "Hide Tab Bar" : "Show Tab Bar") { model.setShowsTabBar(!state.showsTabBar) }.keyboardShortcut("t", modifiers: [.command, .shift])
             Button(model.showsHidden ? "Hide Hidden Servers" : "Show Hidden Servers") { model.showsHidden.toggle() }

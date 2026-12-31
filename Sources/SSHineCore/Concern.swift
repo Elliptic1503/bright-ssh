@@ -45,7 +45,7 @@ public struct DiskWarning: Codable, Hashable, Sendable {
 
     /// Nil if every disk has room.
     public init?(_ disks: [StatsFrame.Disk], seen: Date) {
-        guard let fullest = disks.max(by: { $0.space.fraction < $1.space.fraction }), fullest.space.fraction >= Self.limit else { return nil }
+        guard let fullest = disks.max(by: { $0.space.fraction < $1.space.fraction }), fullest.isNearlyFull else { return nil }
         mount = fullest.mount; space = fullest.space; self.seen = seen
     }
 
@@ -53,6 +53,10 @@ public struct DiskWarning: Codable, Hashable, Sendable {
         let sizes = Amount(space)
         return "\(mount) has \(sizes.left) of \(sizes.total) left."
     }
+}
+
+extension StatsFrame.Disk {
+    public var isNearlyFull: Bool { space.fraction >= DiskWarning.limit }
 }
 
 /// "41 of 80 GB": both numbers in the unit of the bigger one, so that they can be compared.

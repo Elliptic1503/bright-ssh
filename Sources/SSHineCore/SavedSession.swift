@@ -7,7 +7,7 @@ public struct SavedSession: Codable, Equatable, Sendable {
         public let server: Server.ID
         public let name: String
         public let target: SSHTarget
-        /// Whether live numbers were shown above the terminal.
+        /// Whether live numbers were shown beside the terminal.
         public let showsStats: Bool
 
         public init(id: UUID, server: Server.ID, name: String, target: SSHTarget, showsStats: Bool = false) {
@@ -24,7 +24,7 @@ public struct SavedSession: Codable, Equatable, Sendable {
         /// The folder that a file browser showed.
         public var folder: String?
 
-        public enum Kind: String, Codable, Sendable { case terminals, dashboard, files }
+        public enum Kind: String, Codable, Sendable { case terminals, files }
 
         public init(tree: PaneTree, focused: UUID, panes: [Pane], kind: Kind = .terminals, folder: String? = nil) {
             self.tree = tree; self.focused = focused; self.panes = panes; self.kind = kind; self.folder = folder
@@ -35,13 +35,19 @@ public struct SavedSession: Codable, Equatable, Sendable {
             tree = try values.decode(PaneTree.self, forKey: .tree)
             focused = try values.decode(UUID.self, forKey: .focused)
             panes = try values.decode([Lenient<Pane>].self, forKey: .panes).compactMap(\.value)
-            kind = try values.decodeIfPresent(Kind.self, forKey: .kind) ?? .terminals
+            // Live numbers once had a tab of their own. Now they're beside a terminal.
+            if (try? values.decode(String.self, forKey: .kind)) == "dashboard" {
+                kind = .terminals
+                panes = panes.map { Pane(id: $0.id, server: $0.server, name: $0.name, target: $0.target, showsStats: true) }
+            } else {
+                kind = try values.decodeIfPresent(Kind.self, forKey: .kind) ?? .terminals
+            }
             folder = try values.decodeIfPresent(String.self, forKey: .folder)
         }
     }
 
     public var tabs: [Tab]
-    /// The number of the tab that was in front. Nil if that was the server details.
+    /// The number of the tab that was in front. Nil if that was something else, such as the overview.
     public var selected: Int?
 
     public init(tabs: [Tab] = [], selected: Int? = nil) { self.tabs = tabs; self.selected = selected }

@@ -2,8 +2,64 @@ import AppKit
 import SSHineCore
 import SwiftUI
 
-/// The panes of one tab. Each keeps its identity when the tab is split, so no terminal is ever rebuilt.
+/// One tab: its panes, and the live numbers next to them if they're wanted.
 struct TerminalArea: View {
+    @Environment(AppModel.self) private var model
+    let tab: TerminalDeck.Tab
+    /// While the edge is being dragged.
+    @State private var dragged: Double?
+
+    /// About 55 columns. If the numbers don't leave that much, they go below the terminal.
+    private static let least: CGFloat = 440
+    static let widths: ClosedRange<Double> = 280...560
+
+    var body: some View {
+        GeometryReader { geometry in
+            let size = geometry.size, pane = tab.showsNumbers ? model.deck.panes[tab.focused].flatMap { $0.isWaiting ? nil : $0 } : nil
+            let width = dragged ?? model.state.numbersWidth, isBeside = size.width - width >= Self.least, height = min(236, size.height * 0.48)
+            let room = pane == nil ? size : isBeside ? CGSize(width: size.width - width - 1, height: size.height) : CGSize(width: size.width, height: size.height - height - 1)
+            // The frames are worked out here, so that no terminal is rebuilt when the numbers come, go or move.
+            ZStack(alignment: .topLeading) {
+                Color(nsColor: .separatorColor)
+                Panes(tab: tab).frame(width: max(0, room.width), height: max(0, room.height))
+                if let pane {
+                    NumbersPanel(pane: pane, isWide: !isBeside)
+                        .frame(width: isBeside ? width : size.width, height: isBeside ? size.height : height)
+                        .offset(x: isBeside ? room.width + 1 : 0, y: isBeside ? 0 : room.height + 1)
+                    if isBeside { edge.offset(x: room.width - 4) }
+                }
+            }
+            .coordinateSpace(.named("tab"))
+            .environment(\.tabWidth, size.width)
+        }
+    }
+
+    private var edge: some View {
+        ResizeEdge { width in dragged = min(Self.widths.upperBound, max(Self.widths.lowerBound, width)) } ended: {
+            if let dragged { model.setNumbersWidth(dragged) }
+            dragged = nil
+        }
+    }
+}
+
+private struct ResizeEdge: View {
+    @Environment(\.tabWidth) private var tabWidth
+    let changed: (Double) -> Void, ended: () -> Void
+
+    var body: some View {
+        Color.clear.contentShape(.rect).frame(width: 9).frame(maxHeight: .infinity)
+            .pointerStyle(.columnResize)
+            .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .named("tab")).onChanged { changed(tabWidth - $0.location.x) }.onEnded { _ in ended() })
+            .accessibilityHidden(true)
+    }
+}
+
+extension EnvironmentValues {
+    @Entry fileprivate var tabWidth: CGFloat = 0
+}
+
+/// The panes of one tab. Each keeps its identity when the tab is split, so no terminal is ever rebuilt.
+private struct Panes: View {
     @Environment(AppModel.self) private var model
     let tab: TerminalDeck.Tab
 
@@ -61,7 +117,6 @@ struct PaneView: View {
                     pane.reconnect()
                 }
             } else {
-                if let stats = pane.stats { StatsStrip(stats: stats, pane: pane) }
                 PaneHost(pane: pane, model: model).background(Color.terminal).overlay { cover }
                 if pane.askedForClipboard { clipboardQuestion }
                 if case .ended(let ending) = pane.phase, !pane.hasFailedPage { EndedBar(pane: pane, ending: ending) }

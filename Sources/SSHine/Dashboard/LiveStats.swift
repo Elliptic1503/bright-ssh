@@ -91,7 +91,7 @@ final class LiveStats: Identifiable {
         case .stopped(let problem): phase = .stopped(problem)
         case .waiting(let problem, let until): phase = .waiting(problem, until: until)
         }
-        // The dashboard also shows the system and whether a reboot is pending.
+        // The system and whether a reboot is pending are shown next to the numbers.
         if phase == .live, checkedAt.timeIntervalSinceNow < -model.state.loginInterval {
             checkedAt = .now
             model.checkLogin(target)

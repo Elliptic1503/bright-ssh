@@ -32,6 +32,15 @@ import Testing
         #expect(store.load() == state)
     }
 
+    /// Live numbers had a tab of their own up to version 0.1.0.
+    @Test func turnsADashboardIntoATerminalWithNumbers() throws {
+        let session = try reloaded(sample()) { $0.replacingOccurrences(of: #""kind":"files""#, with: #""kind":"dashboard""#) }
+        #expect(session.tabs[0].kind == .terminals && session.tabs[0].panes.map(\.showsStats) == [true])
+        #expect(session.tabs[1].panes.map(\.showsStats) == [false, false])
+        let other = try reloaded(sample()) { $0.replacingOccurrences(of: #""kind":"files""#, with: #""kind":"other""#) }
+        #expect(other.tabs.count == 1, "from a newer version, so nobody knows what it was")
+    }
+
     @Test func leavesOutAPaneThatCantBeTrusted() throws {
         let session = try reloaded(sample()) { $0.replacingOccurrences(of: #""host":"web""#, with: #""host":"-oProxyCommand=evil""#) }
         #expect(session.tabs.count == 2 && session.selected == 1)

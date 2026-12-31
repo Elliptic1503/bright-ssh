@@ -4,6 +4,8 @@ import SwiftUI
 
 /// The way in, in the toolbar. The field itself opens below, with room for what it finds.
 struct OpenerButton: View {
+    /// A narrow window has no room for the long version. The toolbar would hide its last buttons instead.
+    let isShort: Bool
     let action: () -> Void
 
     var body: some View {
@@ -11,11 +13,11 @@ struct OpenerButton: View {
             HStack(spacing: Space.s) {
                 Image(systemName: "magnifyingglass")
                 // Not with a Spacer: the toolbar silently leaves out a button that has one.
-                Text("Open a server, user@host or snippet").lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
+                Text(isShort ? "Open" : "Open a server, user@host or snippet").lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
                 Text("⌘O")
             }
             .foregroundStyle(.secondary)
-            .frame(width: 300)
+            .frame(width: isShort ? 150 : 300)
         }
         .help("Open a server, connect to a new one or run a snippet (⌘O)")
         .accessibilityLabel("Open a server, user@host or snippet")

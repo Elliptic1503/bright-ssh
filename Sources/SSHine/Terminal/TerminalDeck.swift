@@ -10,13 +10,14 @@ final class TerminalDeck {
         var tree: PaneTree
         var focused: UUID
         var content = Content.terminals
+        /// Live numbers beside the terminals. They follow the keyboard from one server to the next.
+        var showsNumbers = false
         /// For a tab without terminals.
         var serverID: Server.ID?
 
         var kind: SavedSession.Tab.Kind {
             switch content {
             case .terminals: .terminals
-            case .dashboard: .dashboard
             case .files: .files
             case .waiting(let saved): saved.kind
             }
@@ -25,7 +26,6 @@ final class TerminalDeck {
         var target: SSHTarget? {
             switch content {
             case .terminals: nil
-            case .dashboard(let stats): stats.target
             case .files(let browser): browser.target
             case .waiting(let saved): saved.panes.first?.target
             }
@@ -35,7 +35,6 @@ final class TerminalDeck {
         var name: String? {
             switch content {
             case .terminals: nil
-            case .dashboard(let stats): stats.name
             case .files(let browser): browser.name
             case .waiting(let saved): saved.panes.first?.name
             }
@@ -46,7 +45,7 @@ final class TerminalDeck {
     }
 
     enum Content {
-        case terminals, dashboard(LiveStats), files(FileBrowser)
+        case terminals, files(FileBrowser)
         /// Reopened, but not logged in yet.
         case waiting(SavedSession.Tab)
     }
@@ -120,12 +119,6 @@ final class TerminalDeck {
         guard let current = pane else { return open(server) }
         let size = current.isWaiting ? .zero : current.view.bounds.size
         split(size.width > size.height * 1.4 ? .sideBySide : .stacked, adding: server)
-    }
-
-    /// Logs in to the server in the background, or shows the dashboard that's already open.
-    func openDashboard(_ server: Server) {
-        if show(.dashboard, of: server) { return }
-        insert(.dashboard(model.retainStats(for: server.target, name: server.displayName)), for: server)
     }
 
     /// Browses the server's files, or shows the browser that's already open.
@@ -240,11 +233,10 @@ final class TerminalDeck {
         if let tree = tab.tree.removing(id) {
             let next = [.left, .up, .right, .down].lazy.compactMap { tab.tree.neighbour(of: id, $0) }.first
             tabs[index].tree = tree
-            if tab.focused == id { tabs[index].focused = next ?? tree.panes[0] }
+            if tab.focused == id { didFocus(next ?? tree.panes[0]) }
         } else {
             tabs.remove(at: index)
             switch tab.content {
-            case .dashboard(let stats): model.release(stats)
             case .files(let browser): browser.close()
             case .terminals, .waiting: break
             }
@@ -265,6 +257,7 @@ final class TerminalDeck {
     func didFocus(_ pane: UUID) {
         guard let index = tabs.firstIndex(where: { $0.tree.panes.contains(pane) }), tabs[index].focused != pane else { return }
         tabs[index].focused = pane
+        followNumbers(tabs[index])
     }
 
     /// Called when the keyboard goes to a terminal, or leaves it.
@@ -276,7 +269,7 @@ final class TerminalDeck {
     func focus(_ direction: PaneTree.Direction) {
         guard let index = tabs.firstIndex(where: { $0.id == selected }),
               let next = tabs[index].tree.neighbour(of: tabs[index].focused, direction) else { return }
-        tabs[index].focused = next
+        didFocus(next)
         focusTerminal()
     }
 
@@ -298,6 +291,24 @@ final class TerminalDeck {
             // A pane that's waiting takes no keys, and the one next to it mustn't get them instead.
             if pane.isWaiting { panes(of: tab).first { !$0.isWaiting }?.view.window?.makeFirstResponder(nil) } else { pane.view.window?.makeFirstResponder(pane.view) }
         }
+    }
+
+    // MARK: Live numbers
+
+    var showsNumbers: Bool { tab?.showsNumbers == true }
+
+    func toggleNumbers() { setShowsNumbers(!showsNumbers) }
+
+    func setShowsNumbers(_ shows: Bool) {
+        guard let index = tabs.firstIndex(where: { $0.id == selected }), tabs[index].kind == .terminals else { return }
+        tabs[index].showsNumbers = shows
+        // Asked for by hand, so there's no waiting for the terminal's own login.
+        if shows { if let pane, !pane.isWaiting { pane.setShowsStats(true) } } else { panes(of: tabs[index]).forEach { $0.setShowsStats(false) } }
+    }
+
+    /// Those that had the keyboard before keep theirs, so that their history is still there when it comes back.
+    private func followNumbers(_ tab: Tab) {
+        if tab.showsNumbers, let pane = panes[tab.focused], pane.isConnected { pane.setShowsStats(true) }
     }
 
     func clearScreen() { if let pane, !pane.isWaiting { pane.view.clearScreen() } }
@@ -432,18 +443,17 @@ final class TerminalDeck {
         }
         tabs = session.tabs.map { tab in
             let isTerminals = tab.kind == .terminals
-            return Tab(tree: tab.tree, focused: tab.focused, content: isTerminals ? .terminals : .waiting(tab), serverID: isTerminals ? nil : tab.panes.first?.server)
+            return Tab(tree: tab.tree, focused: tab.focused, content: isTerminals ? .terminals : .waiting(tab), showsNumbers: tab.panes.contains(where: \.showsStats), serverID: isTerminals ? nil : tab.panes.first?.server)
         }
         selected = session.selected.flatMap { tabs.indices.contains($0) ? tabs[$0].id : nil }
     }
 
     var waitingCount: Int { panes.values.count(where: \.isWaiting) + tabs.count(where: \.isWaiting) }
 
-    /// Connects a reopened dashboard or file browser.
+    /// Connects a reopened file browser.
     func wake(_ id: Tab.ID) {
         guard let index = tabs.firstIndex(where: { $0.id == id }), case .waiting(let saved) = tabs[index].content, let pane = saved.panes.first else { return }
-        tabs[index].content = saved.kind == .dashboard ? .dashboard(model.retainStats(for: pane.target, name: pane.name))
-            : .files(FileBrowser(target: pane.target, name: pane.name, serverID: pane.server, folder: saved.folder, model: model))
+        tabs[index].content = .files(FileBrowser(target: pane.target, name: pane.name, serverID: pane.server, folder: saved.folder, model: model))
     }
 
     /// Connects everything that's waiting, except where the last login was refused.
@@ -460,6 +470,7 @@ final class TerminalDeck {
     func didSettle(_ pane: UUID, loggedIn: Bool) {
         // One that's lost its connection has lost its place, too. A new login isn't the shell that was ticked.
         if !loggedIn { choice?.remove(pane); if broadcast.isOn { broadcast.setLeftOut(true, pane) } }
+        if loggedIn, let tab = tabs.first(where: { $0.focused == pane }) { followNumbers(tab) }
         reconnect(reconnecting.settled(pane, loggedIn: loggedIn))
     }
 

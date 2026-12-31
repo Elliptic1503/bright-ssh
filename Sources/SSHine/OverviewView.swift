@@ -267,7 +267,7 @@ extension AppModel {
         switch concern.kind {
         case .offline: checkNow([server])
         case .hostKeyChanged: compareRequest = server
-        case .diskNearlyFull: open(server)
+        case .diskNearlyFull: showNumbers(of: server)
         case .rebootNeeded: open(server)
         case .loginStopped:
             switch login(of: server)?.problem {

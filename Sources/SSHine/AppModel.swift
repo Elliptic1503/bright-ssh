@@ -11,7 +11,7 @@ final class AppModel {
     private(set) var logins: [SSHTarget: LoginReport] = [:]
     /// From the last login to each server, whether a terminal or the app made it. The targets have no username.
     private var keyExchanges: [SSHTarget: KeyExchange] = [:]
-    /// One per server, however many dashboards and strips show it.
+    /// One per server, however many tabs show it.
     private(set) var liveStats: [SSHTarget: LiveStats] = [:]
     /// False while nothing of the app can be seen, so that nothing needs to move.
     private(set) var isVisible = true
@@ -350,7 +350,7 @@ final class AppModel {
         return status
     }
 
-    /// What login checks know, if they're on or a dashboard has just logged in.
+    /// What login checks know, if they're on or live numbers have just logged in.
     func login(of server: Server) -> LoginReport? {
         state.loginChecks.contains(server.id) || liveStats[server.target] != nil ? logins[server.target] : nil
     }
@@ -466,7 +466,19 @@ final class AppModel {
         forgetLogin(stats.target)
     }
 
-    /// With the window closed nobody can see a dashboard, so its loop on the server has to stop as well.
+    /// From a server's page or its files, they need its terminal first.
+    func toggleNumbers() {
+        if deck.pane != nil { deck.toggleNumbers() } else if let server = current { showNumbers(of: server) }
+    }
+
+    func showNumbers(of server: Server) {
+        open(server)
+        deck.setShowsNumbers(true)
+    }
+
+    func setNumbersWidth(_ width: Double) { change { $0.numbersWidth = width.rounded() } }
+
+    /// With the window closed nobody can see the numbers, so the loop on the server has to stop as well.
     func setWindowOpen(_ isOpen: Bool) { liveStats.values.forEach { isOpen ? $0.start() : $0.stop() } }
 
     /// Never does nothing: without a server to open again, it asks for one.

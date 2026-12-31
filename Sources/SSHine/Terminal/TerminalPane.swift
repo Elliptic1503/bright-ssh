@@ -97,7 +97,8 @@ final class TerminalPane: Identifiable, TerminalOwner {
         .init(id: id, server: serverID, name: name, target: target, showsStats: stats != nil || (isWaiting && restoresStats))
     }
 
-    func toggleStats() {
+    func setShowsStats(_ shows: Bool) {
+        guard shows != (stats != nil) else { return }
         if let stats { model.release(stats); self.stats = nil } else { stats = model.retainStats(for: target, name: name) }
         model.sessionChanged()
     }
@@ -106,11 +107,10 @@ final class TerminalPane: Identifiable, TerminalOwner {
 
     func reconnect(as newUser: String? = nil, keepUsername: Bool = false) {
         guard canReconnect else { return }
-        if newUser != nil, stats != nil { toggleStats() }
+        if newUser != nil { setShowsStats(false) }
         if let newUser { target = (try? SSHTarget(host: target.host, user: newUser, port: target.port)) ?? target }
         usernameToKeep = keepUsername ? newUser : nil
         if hasEnded { view.prepareForReconnect() }
-        if isWaiting, restoresStats { toggleStats() }
         connect()
         model.sessionChanged()
         // One that was waiting isn't on screen yet, and gets the keyboard when it is.
@@ -181,7 +181,7 @@ final class TerminalPane: Identifiable, TerminalOwner {
 
     /// Ends ssh. Only this pane is affected.
     func close() {
-        if stats != nil { toggleStats() }
+        setShowsStats(false)
         starting?.cancel()
         loginWatch?.cancel()
         guard !isWaiting else { return }

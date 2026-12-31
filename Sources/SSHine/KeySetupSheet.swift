@@ -231,7 +231,7 @@ struct KeySetupSheet: View {
 
     private var keychainToggle: some View {
         Toggle("Let ssh keep the passphrase in my Keychain", isOn: $installer.keepsPassphrase)
-            .help("Otherwise you type it for every login, and login checks and dashboards can't use the key.")
+            .help("Otherwise you type it for every login, and login checks and live numbers can't use the key.")
     }
 
     private var explanation: String {

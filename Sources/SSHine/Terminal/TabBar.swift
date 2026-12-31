@@ -96,14 +96,12 @@ extension SavedSession.Tab.Kind {
     var title: String {
         switch self {
         case .terminals: "Terminal"
-        case .dashboard: "Dashboard"
         case .files: "Files"
         }
     }
     var symbol: String {
         switch self {
         case .terminals: "terminal"
-        case .dashboard: "gauge.with.dots.needle.bottom.50percent"
         case .files: "folder"
         }
     }

@@ -4,6 +4,7 @@ import SwiftUI
 struct MainView: View {
     @Environment(AppModel.self) private var model
     @State private var newGroupName = ""
+    @State private var detailWidth: CGFloat = 1000
 
     var body: some View {
         @Bindable var model = model
@@ -20,6 +21,7 @@ struct MainView: View {
                             .popover(isPresented: $model.showsSnippets, arrowEdge: .bottom) { SnippetsPanel().environment(model) }
                     }
             }
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { detailWidth = $0 }
             .navigationTitle(title).navigationSubtitle(subtitle)
             .toolbar { toolbar }
             .inspector(isPresented: Binding(get: { model.state.showsInspector }, set: { model.setShowsInspector($0) })) {
@@ -62,7 +64,6 @@ struct MainView: View {
             Group {
                 switch tab.content {
                 case .terminals: TerminalArea(tab: tab)
-                case .dashboard(let stats): DashboardView(stats: stats, serverID: tab.serverID)
                 case .files(let browser): FileBrowserView(browser: browser)
                 case .waiting(let saved):
                     WaitingPage(name: tab.name ?? "", detail: saved.folder.map { "Files in \($0)" } ?? saved.kind.title) { model.deck.wake(tab.id) }
@@ -81,7 +82,8 @@ struct MainView: View {
     }
 
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
-        ToolbarItem { OpenerButton { model.showOpener() } }
+        // Two items, because the toolbar never asks one for its size again.
+        if detailWidth < 760 { ToolbarItem { OpenerButton(isShort: true) { model.showOpener() } } } else { ToolbarItem { OpenerButton(isShort: false) { model.showOpener() } } }
         ToolbarSpacer(.fixed)
         ToolbarItem {
             let deck = model.deck
@@ -94,6 +96,10 @@ struct MainView: View {
                 Button("Snippets…") { model.showsSnippets = true }
             }
             .help("Tabs, splits, broadcast and snippets")
+        }
+        ToolbarItem {
+            Button("Live Numbers", systemImage: "chart.xyaxis.line") { model.toggleNumbers() }
+                .disabled(model.current == nil).help("Live numbers beside the terminal (⌘B)")
         }
         ToolbarItem {
             Button("Files", systemImage: "folder") { if let server = model.current { model.openFiles(server) } }
