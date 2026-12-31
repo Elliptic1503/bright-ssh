@@ -14,7 +14,8 @@ struct SidebarView: View {
             ForEach(sections) { section in
                 Section {
                     ForEach(section.servers) { server in
-                        ServerRow(server: server, status: model.status(of: server), isStopped: model.hasStoppedLogin(server))
+                        ServerRow(server: server, status: model.status(of: server), isStopped: model.hasStoppedLogin(server),
+                                  isPostQuantum: model.keyExchange(of: server)?.isPostQuantum)
                             .draggable(server.id)
                     }
                     // A drop anywhere among a group's rows counts, not only on its title.
@@ -127,6 +128,8 @@ struct ServerRow: View {
     let status: ServerStatus
     /// Its login checks wait until someone looks at it. The tooltip says why.
     var isStopped = false
+    /// Nil if that isn't known.
+    var isPostQuantum: Bool?
 
     var body: some View {
         HStack(spacing: 8) {
@@ -141,6 +144,11 @@ struct ServerRow: View {
             if isStopped {
                 Image(systemName: "exclamationmark.triangle.fill").font(.caption).foregroundStyle(.orange)
                     .accessibilityLabel("Login checks have stopped")
+            }
+            if isPostQuantum == false {
+                Image(systemName: KeyExchange.classicalSymbol).font(.caption).foregroundStyle(.secondary)
+                    .help("Not post-quantum yet")
+                    .accessibilityLabel("Not post-quantum yet")
             }
             if let route = server.resolved?.indirectRoute {
                 Image(systemName: "arrow.triangle.turn.up.right.diamond").font(.caption).foregroundStyle(.secondary)

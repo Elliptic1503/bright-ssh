@@ -43,11 +43,11 @@ final class KeyInstaller: TerminalOwner {
 
     // MARK: Steps
 
-    func make(named name: String, withPassphrase: Bool) {
+    func make(_ type: KeyType, named name: String, withPassphrase: Bool) {
         makesKey = true
         keepsPassphrase = keepsPassphrase && withPassphrase
         newName = name
-        do { run(.create, try model.keySetup.creation(named: name, asksForPassphrase: withPassphrase)) } catch { phase = .failed(error.localizedDescription) }
+        do { run(.create, try model.keySetup.creation(named: name, type: type, asksForPassphrase: withPassphrase)) } catch { phase = .failed(error.localizedDescription) }
     }
 
     func use(_ key: KeyFile) {
@@ -168,7 +168,9 @@ struct KeySetupSheet: View {
     @State private var keys: [KeyFile] = []
     @State private var chosen: KeyFile.ID?
     @State private var isLocked = false
+    /// Empty until the server has said which keys it takes, because the usual name depends on that.
     @State private var name = ""
+    @State private var choice: KeyChoice?
     @State private var hasPassphrase = true
     @State private var problem: String?
 
@@ -187,10 +189,14 @@ struct KeySetupSheet: View {
         .frame(width: 600)
         .onAppear {
             keys = model.keySetup.keys
-            name = model.keySetup.suggestedName(for: installer.server.displayName)
             installer.makesKey = keys.isEmpty
             // The names ssh tries by itself come first.
             chosen = (keys.first { $0.name.hasPrefix("id_") } ?? keys.first)?.id
+        }
+        .task {
+            let choice = await model.keyChoice(for: installer.server)
+            self.choice = choice
+            if name.isEmpty { name = model.keySetup.suggestedName(for: installer.server.displayName, type: choice.type) }
         }
         .task(id: chosen) { if let key = keys.first(where: { $0.id == chosen }) { isLocked = await model.keySetup.isLocked(key) } }
         .onDisappear { installer.stop() }
@@ -205,6 +211,7 @@ struct KeySetupSheet: View {
             }
             .pickerStyle(.segmented).disabled(keys.isEmpty)
             if installer.makesKey {
+                LabeledContent("Type", value: choice.map { HostKeyFingerprint.displayName(forKeyType: $0.type.name) } ?? "Asking the server…")
                 TextField("Name", text: $name).autocorrectionDisabled().onChange(of: name) { problem = nil }
                 Toggle("Protect it with a passphrase", isOn: $hasPassphrase)
                 if hasPassphrase { keychainToggle }
@@ -212,6 +219,9 @@ struct KeySetupSheet: View {
                 Picker("Which", selection: $chosen) { ForEach(keys) { Text("\($0.name) (\($0.type))").tag(Optional($0.id)) } }
                 if let key = keys.first(where: { $0.id == chosen }) { LabeledContent("Fingerprint") { Text(key.fingerprint).font(.caption.monospaced()).textSelection(.enabled) } }
                 if isLocked { keychainToggle }
+                if choice?.serverTakesPostQuantum == false, keys.first(where: { $0.id == chosen })?.algorithm == KeyType.postQuantum.name {
+                    Label("\(installer.server.displayName) doesn't take post-quantum keys yet, so this one won't work there.", systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                }
             }
             if let problem { Label(problem, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange) }
             Text(explanation).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
@@ -226,9 +236,20 @@ struct KeySetupSheet: View {
 
     private var explanation: String {
         """
-        \(installer.makesKey ? "The new Ed25519 key goes into your ssh folder. " : "")Only the public half goes to the server, with ssh-copy-id. \
+        \(installer.makesKey ? "\(reason)The new key goes into your ssh folder. " : "")Only the public half goes to the server, with ssh-copy-id. \
         If a password or passphrase is needed, ssh asks for it in the terminal that opens here. SSHine doesn't keep it.
         """
+    }
+
+    /// Why the new key is of this type.
+    private var reason: String {
+        guard let choice else { return "" }
+        return switch (choice.type, choice.serverTakesPostQuantum) {
+        case (.postQuantum, _): "Even a quantum computer shouldn't be able to forge this key. "
+        case (_, nil): "The server couldn't be asked which keys it takes, so this is one that nearly every server does. "
+        case (_, true?): "The server takes post-quantum keys, but this Mac's ssh can't make them yet. "
+        case (_, false?): "The server doesn't take post-quantum keys yet, so this is the best one for now. "
+        }
     }
 
     @ViewBuilder private var progress: some View {
@@ -267,7 +288,7 @@ struct KeySetupSheet: View {
             case .choosing:
                 Button("Cancel", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)
                 Button(installer.makesKey ? "Make and Copy" : "Copy to Server", action: start).keyboardShortcut(.defaultAction)
-                    .disabled(installer.makesKey ? name.isEmpty : chosen == nil)
+                    .disabled(installer.makesKey ? name.isEmpty || choice == nil : chosen == nil)
             // Return and Escape belong to the terminal here.
             case .running: Button("Stop", role: .cancel) { dismiss() }
             case .done:
@@ -280,8 +301,9 @@ struct KeySetupSheet: View {
 
     private func start() {
         if installer.makesKey {
+            guard let choice else { return }
             do { try model.keySetup.check(newName: name) } catch { problem = error.localizedDescription; return }
-            installer.make(named: name, withPassphrase: hasPassphrase)
+            installer.make(choice.type, named: name, withPassphrase: hasPassphrase)
         } else if let key = keys.first(where: { $0.id == chosen }) {
             installer.keepsPassphrase = installer.keepsPassphrase && isLocked
             installer.use(key)

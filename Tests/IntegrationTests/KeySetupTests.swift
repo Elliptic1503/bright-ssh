@@ -31,10 +31,13 @@ import Testing
         return KeyProof(log: sshd.read("proof.log"), status: status, key: key)
     }
 
-    @Test func makesAKeyAndProvesIt() async throws {
-        let made = try run(setup.creation(named: "id_new", asksForPassphrase: false))
+    private static let types: [KeyType] = LocalSSHD.knowsPostQuantumKeys ? [.postQuantum, .p384, .ed25519] : [.p384, .ed25519]
+
+    @Test(arguments: types) func makesAKeyAndProvesIt(type: KeyType) async throws {
+        let made = try run(setup.creation(named: "id_new", type: type, asksForPassphrase: false))
         #expect(await made.exitStatus() == 0, "\(made.describe)")
         let key = try #require(setup.key(named: "id_new"))
+        #expect(key.algorithm == type.name)
         #expect(try FileManager.default.attributesOfItem(atPath: key.path)[.posixPermissions] as? Int == 0o600)
         #expect(sshd.read("id_new.pub").hasSuffix(" id_new\n"), "no username or name of this Mac")
         #expect(made.output.contains(key.fingerprint))
@@ -44,11 +47,30 @@ import Testing
         #expect(try await prove(key) == .works)
         try sshd.write("authorized_keys", "")
         #expect(try await prove(key) == .refused)
-        #expect(throws: (any Error).self) { try setup.creation(named: "id_new", asksForPassphrase: false) }
+        #expect(throws: (any Error).self) { try setup.creation(named: "id_new", type: type, asksForPassphrase: false) }
     }
 
-    @Test func aPassphraseIsOnlyTypedIntoTheTerminal() async throws {
-        let passphrase = UUID().uuidString, command = try setup.creation(named: "locked", asksForPassphrase: true)
+    /// The server decides, and is asked without logging in.
+    @Test func theServerSaysWhichKeysItTakes() async throws {
+        func choice(_ settings: String) async throws -> KeyChoice {
+            let other = try LocalSSHD(settings: settings)
+            let server = Server(typed: try SSHTarget(host: "127.0.0.1", port: other.port))
+            let choice = await HostKeyTool(paths: .override(other.folder)).keyChoice(for: server)
+            #expect(!other.read("sshd.log").contains("Accepted") && other.read("known_hosts").isEmpty)
+            return choice
+        }
+        #expect(try await choice("").type == (LocalSSHD.knowsPostQuantumKeys ? .postQuantum : .p384))
+        let older = try await choice("PubkeyAcceptedAlgorithms ssh-ed25519,ecdsa-sha2-nistp384,rsa-sha2-512")
+        #expect(older.type == .p384 && older.serverTakesPostQuantum == false)
+        #expect(try await choice("PubkeyAcceptedAlgorithms ssh-ed25519").type == .ed25519)
+
+        sshd.stop()
+        let gone = await HostKeyTool(paths: .override(sshd.folder)).keyChoice(for: Server(typed: box))
+        #expect(gone.type == .p384 && gone.serverTakesPostQuantum == nil)
+    }
+
+    @Test(arguments: types) func aPassphraseIsOnlyTypedIntoTheTerminal(type: KeyType) async throws {
+        let passphrase = UUID().uuidString, command = try setup.creation(named: "locked", type: type, asksForPassphrase: true)
         let made = try run(command)
         #expect(await made.waitFor("Enter passphrase"), "\(made.describe)")
         made.type(passphrase + "\n")

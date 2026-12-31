@@ -34,7 +34,8 @@ The first time it runs, macOS asks if SSHine may find devices on your local netw
 - Login checks, off until you turn them on for a server, find out whether it's waiting for a reboot. No sudo needed.
 - A live dashboard for Linux servers: CPU, memory, load, network, disks, uptime and pending reboot. There's also a one-line version for above a terminal.
 - A file browser for each server, with Finder as the other side. Drag files and folders both ways, rename, delete, make folders and change permissions.
-- Key setup: make an Ed25519 key or pick one you have, put it on a server, and check that it really logs you in before making it that server's default.
+- Key setup: make a key or pick one you have, put it on a server, and check that it really logs you in before making it that server's default. New keys are post-quantum if the server takes them.
+- A mark on servers whose connections aren't post-quantum yet, so you know which ones to update.
 - A host key viewer that shows fingerprints, compares them with the server, and warns if a key has changed.
 
 | Terminals side by side, with broadcast on | The file browser |
@@ -70,6 +71,9 @@ The first time it runs, macOS asks if SSHine may find devices on your local netw
 - **Copying files** never leaves half a file under the real name. Data goes into a hidden `.sshine-….part` file that takes the name once it's complete. If something with that name exists, the app asks first. A file that belongs to someone else isn't replaced if that would change its owner.
 - **Not everything is copied:** links to folders inside a folder you copy, pipes and other special files are skipped, and the app lists them. Finder's `.DS_Store` files are left out without a mention.
 - **Deleting on a server** is final, because servers have no Trash. The app asks first, and never follows a link out of the folder.
+- **Post-quantum connections:** SSHine never picks the encryption itself, so your Mac's ssh uses the best method that the server knows too. The mark appears once a terminal, login check or dashboard has logged in, and goes away once the server is up to date. It needs OpenSSH 10.3 or later on your Mac. `ssh -V` shows which one you have.
+- **New keys** are a hybrid of ML-DSA and Ed25519 if both sides can use it, which takes OpenSSH 10.5 or later. Otherwise they're ECDSA P-384, or Ed25519 for servers that refuse that. The app asks the server first, without logging in. The keys you have stay as they are.
+- **Servers that are too old** may stop working after a macOS update, because ssh drops old methods over time. The app then says so, and never turns them back on.
 - **Key setup** uses `ssh-keygen` and `ssh-copy-id`. It never replaces a key you have and never touches the server's sshd settings. You type passwords and passphrases in a small terminal, and SSHine doesn't store them. If you like, ssh keeps the passphrase in your Keychain.
 - **Servers behind a jump host** show as unknown unless login checks are on, because a direct check would prove nothing.
 - **No telemetry.** The app contacts your servers and nothing else.

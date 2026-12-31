@@ -43,6 +43,9 @@ public enum LoginProblem: Error, Hashable, Codable, Sendable {
             self = .tooManyKeys
         } else if let range = lines.lazy.compactMap({ line in line.range(of: ": Permission denied (").map { line[..<$0.lowerBound] } }).first {
             self = .refused(login: String(range))
+        } else if let explanation = NothingInCommon.explanation(in: lines) {
+            // Not for a person to put right here, and once the server is up to date it works by itself.
+            self = .failed(explanation)
         } else if timedOut {
             self = .failed("The server didn't answer in time.")
         } else {
@@ -88,6 +91,9 @@ public actor ConnectionPool {
     private var stopped: [SSHTarget: LoginProblem]
     private let stops: AsyncStream<[SSHTarget: LoginProblem]>.Continuation
     public nonisolated let stopUpdates: AsyncStream<[SSHTarget: LoginProblem]>
+    private let exchanges: AsyncStream<(SSHTarget, KeyExchange)>.Continuation
+    /// How each new connection agreed on its secret, if this Mac's ssh can tell.
+    public nonisolated let keyExchanges: AsyncStream<(SSHTarget, KeyExchange)>
 
     public init(paths: SSHPaths, stopped: [SSHTarget: LoginProblem] = [:], askpass: AskpassServer? = nil, contacts: ContactLog? = nil,
                 idleSeconds: Int = 60, environment: @escaping @Sendable () async -> [String: String]? = { nil },
@@ -101,6 +107,7 @@ public actor ConnectionPool {
         self.newSocket = newSocket
         self.passwords = passwords
         (stopUpdates, stops) = AsyncStream.makeStream(bufferingPolicy: .bufferingNewest(1))
+        (keyExchanges, exchanges) = AsyncStream.makeStream()
     }
 
     // MARK: Using a connection
@@ -177,7 +184,11 @@ public actor ConnectionPool {
         opening[target] = task
         do {
             let connection = try await task.value
-            if opening[target] == task { opening[target] = nil; connections[target] = connection; heard(connection) }
+            if opening[target] == task {
+                opening[target] = nil; connections[target] = connection; heard(connection)
+                // Nobody has to wait for this.
+                Task { [exchanges] in if let exchange = await KeyExchange.of(connection.socket) { exchanges.yield((target, exchange)) } }
+            }
             return connection
         } catch {
             if opening[target] == task {

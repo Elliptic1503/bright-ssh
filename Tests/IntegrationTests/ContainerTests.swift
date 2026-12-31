@@ -103,8 +103,10 @@ struct Container: Sendable, CustomTestStringConvertible {
     @Test(arguments: Container.all, [false, true]) func setsUpAKey(container: Container, hasSavedPassword: Bool) async throws {
         let background = try Background(settings(port: container.port), known: known(container), saved: hasSavedPassword ? password : nil)
         let setup = KeySetup(paths: .override(background.folder)), target = background.target
+        let choice = await HostKeyTool(paths: .override(background.folder)).keyChoice(for: Server(typed: target))
+        #expect(choice.serverTakesPostQuantum != nil && choice.type != .ed25519, "\(choice)")
         func run(_ command: TerminalCommand) throws -> PTYProcess { try PTYProcess(command.executable, command.arguments, environment: command.environment, folder: command.folder) }
-        #expect(try await run(setup.creation(named: "id_new", asksForPassphrase: false)).exitStatus() == 0)
+        #expect(try await run(setup.creation(named: "id_new", type: choice.type, asksForPassphrase: false)).exitStatus() == 0)
         let key = try #require(setup.key(named: "id_new")), log = background.folder + "/proof.log"
         func prove() async throws -> KeyProof {
             unlink(log)

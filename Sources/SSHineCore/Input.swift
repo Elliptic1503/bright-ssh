@@ -116,6 +116,9 @@ public struct SSHTarget: Hashable, Codable, Sendable {
         try self.init(host: host, user: user, port: port)
     }
 
+    /// The same server, whoever logs in.
+    public var withoutUser: SSHTarget { (try? SSHTarget(host: host, port: port)) ?? self }
+
     /// The arguments that select this target. "--" stops anything after it being read as an option.
     public var arguments: [String] {
         var arguments: [String] = []
